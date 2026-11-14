@@ -135,6 +135,12 @@ The Mac uses HFP `call/callsetup/callheld` notifications. Linux uses the PipeWir
 
 ## Tests and limitations
 
+Managed calls expose only `send_dtmf` to the configured Responses backend. Live supplies the call context; the backend also receives the task and system instructions. It selects a string such as `{"digits":"01*#","gap_ms":500}`. Strings contain 1–32 keys from `0–9`, `*`, and `#`. Leading zeros stay intact. The gap is 500 or 1000 ms; the default is 500 ms. Provider context limits still apply.
+
+Python sends one key at a time. It waits after each successful platform command, except the last. This software gap does not specify physical tone duration or silence. One sequence can run per call; busy requests are rejected. The total deadline is 45 seconds. Each native write checks call ownership. Call end, worker exit, disconnect, or cancellation stops remaining keys. Pi requires `SendTones` on the call object; there is no device-level fallback.
+
+Results contain status and counts, not digits. `submitted` means platform commands were accepted; IVR receipt stays `unverified`. `unknown` means a key may have been sent without confirmation. No automatic retry occurs. Private control frames are not sent to ordinary logs. The model still sees its generated digits, and spoken digits can enter existing transcripts or recordings. Actual API and Mac/Pi device checks remain required.
+
 The full offline check is `python3 scripts/check.py` at the repository root. First install `server/requirements-test.txt` and the AI npm dependencies. It runs the shared, Mac, launcher, real-worker stand-in, type and client syntax checks. See the root README. The shared suite below alone does not show that all checks pass.
 
 ```sh

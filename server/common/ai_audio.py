@@ -51,6 +51,7 @@ class WorkerAudio:
         self.lock = asyncio.Lock()
         self.finishing = False
         self.failure_recorded = False
+        self.controls = set()
         self.metrics = AudioMetrics(lambda event: session.diagnostics.write(session.item['id'], event))
 
     async def claim(self):
@@ -145,10 +146,26 @@ class WorkerAudio:
                 while True:
                     header = await pending
                     size, = struct.unpack('!I', header)
-                    if size < 3 or size > 961:
+                    if size < 2 or size > 4096:
                         raise GatewayError('invalid_pcm_frame')
                     data = await reader.readexactly(size)
-                    if data[0] != 0 or len(data[1:]) % 2:
+                    if data[0] == 1:
+                        value = json.loads(data[1:])
+                        if not isinstance(value, dict) or set(value) - {'type', 'id', 'arguments'}:
+                            raise GatewayError('invalid_control_frame')
+                        if value.get('type') == 'keypad.cancel':
+                            request_id = value.get('id')
+                            if isinstance(request_id, str):
+                                self.session.keypad.cancel(request_id)
+                        elif value.get('type') == 'keypad.request' and len(self.controls) < 16:
+                            task = asyncio.create_task(self.keypad_request(value))
+                            self.controls.add(task)
+                            task.add_done_callback(self.controls.discard)
+                        else:
+                            raise GatewayError('invalid_control_frame')
+                        pending = reader.readexactly(4)
+                        continue
+                    if data[0] != 0 or size < 3 or size > 961 or len(data[1:]) % 2:
                         raise GatewayError('invalid_pcm_frame')
                     start = time.monotonic()
                     await self.bridge.write(data[1:])
@@ -190,6 +207,12 @@ class WorkerAudio:
                 await self.event({'type': 'audio.closed'} if isinstance(error, GatewayError) and error.code == 'sco_closed' else {'type': 'error'})
         finally:
             self.finishing = True
+            keypad = getattr(self.session, 'keypad', None)
+            if keypad:
+                await keypad.close()
+            for task in tuple(self.controls):
+                task.cancel()
+            await asyncio.gather(*self.controls, return_exceptions=True)
             tracker.listeners.discard(updates)
             for task in tasks:
                 task.cancel()
@@ -217,6 +240,16 @@ class WorkerAudio:
                     self.state.expires = 0
                 self.state.audio_done.set()
             self.session.notify()
+
+    async def keypad_request(self, value):
+        try:
+            result = await self.session.keypad.submit(value.get('id'), value.get('arguments'))
+            await self.event({'type': 'keypad.result', 'id': value.get('id'), 'result': result})
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            # Never put tool arguments or platform exceptions in diagnostics.
+            self.session.keypad.cancel()
 
     def release_state(self):
         if self.state and self.state.audio_ws is self:

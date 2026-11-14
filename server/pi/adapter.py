@@ -46,6 +46,7 @@ class DBusPhoneAdapter:
         self.pairings = None
         self.agent = None
         self.call_generations = {}
+        self.call_revisions = {}
         self.identity_tracking = False
         self.call_listeners = {}
         self.watch_gateways = {}
@@ -95,6 +96,7 @@ class DBusPhoneAdapter:
             path = message.path
         else:
             return
+        self.call_revisions[path] = self.call_revisions.get(path, 0) + 1
         self.on_change()
         for selected, callbacks in tuple(self.call_listeners.items()):
             gateway = self.watch_gateways.get(selected)
@@ -332,6 +334,33 @@ class DBusPhoneAdapter:
         try:
             # 代次核对与发送之间没有 await。
             await self._call(self.session, TELEPHONY, path, CALL, "Hangup", guard=owned)
+        except IdentityChanged:
+            return False
+        return True
+
+    async def send_dtmf_owned(self, requested, call_id, identity, digit, guard):
+        if not isinstance(digit, str) or len(digit) != 1 or digit not in '0123456789*#':
+            raise GatewayError('invalid_dtmf')
+        if not self.identity_tracking or not identity:
+            return False
+        if not re.fullmatch(r'[A-Za-z0-9_]+', call_id):
+            return False
+        path, generation = identity
+        gateway = await self.gateway_path(requested)
+        if path != gateway + '/' + call_id:
+            return False
+        if 'SendTones' not in await self.methods(path, CALL):
+            raise GatewayError('unsupported_capability', 503)
+        revision = self.call_revisions.get(path, 0)
+        objects = (await self._call(self.session, TELEPHONY, gateway, MANAGER, 'GetManagedObjects'))[0]
+        props = objects.get(path, {}).get(CALL, {})
+        if props.get('State') != 'active' or props.get('Multiparty'):
+            return False
+        def owned():
+            return (self.call_generations.get(path, 0) == generation
+                    and self.call_revisions.get(path, 0) == revision and guard())
+        try:
+            await self._call(self.session, TELEPHONY, path, CALL, 'SendTones', 's', [digit], guard=owned)
         except IdentityChanged:
             return False
         return True

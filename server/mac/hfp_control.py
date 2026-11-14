@@ -22,7 +22,7 @@ class HFPControl:
                 raise GatewayError('hfp_control_unsynchronized', 503)
             # 最后一步再核对：锁内、写入前，没有其他 await。
             if guard is not None and not guard():
-                raise StaleIdentity(command)
+                raise StaleIdentity('call_changed')
             try:
                 return await self.original(command, *args, **kwargs)
             except (asyncio.TimeoutError, asyncio.CancelledError):

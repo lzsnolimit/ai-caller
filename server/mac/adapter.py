@@ -38,6 +38,7 @@ class MacPhoneAdapter:
         self.owned_signature = None
         # 身份 = CLCC 行 + 本连接内的通话代次 + 连接代次；重连后旧身份不再匹配任何电话。
         self.call_epoch = 0
+        self.control_revision = 0
         self.connection_epoch = connection_epoch
         protocol.on(hfp.HfProtocol.EVENT_AG_INDICATOR, self.call_indicator)
         self.rx_packets = self.tx_packets = self.bad_packets = 0
@@ -115,6 +116,7 @@ class MacPhoneAdapter:
     def call_indicator(self, value):
         if value.indicator not in (hfp.AgIndicator.CALL, hfp.AgIndicator.CALL_SETUP, hfp.AgIndicator.CALL_HELD):
             return
+        self.control_revision += 1
         indicators = {i.indicator: i.current_status for i in self.protocol.ag_indicators}
         if hfp.AgIndicator.CALL in indicators and hfp.AgIndicator.CALL_SETUP in indicators and all(
             indicators.get(key, 0) == 0 for key in (hfp.AgIndicator.CALL, hfp.AgIndicator.CALL_SETUP, hfp.AgIndicator.CALL_HELD)
@@ -198,6 +200,26 @@ class MacPhoneAdapter:
             return False
         self.call_attempted = False
         self.owned_call_id = self.owned_signature = None
+        return True
+
+    async def send_dtmf_owned(self, selected, call_id, identity, digit, guard):
+        if not isinstance(digit, str) or len(digit) != 1 or digit not in '0123456789*#':
+            raise GatewayError('invalid_dtmf')
+        await self.device_path(selected)
+        revision = self.control_revision
+        calls = await self.call_info()
+        if (not self.current(identity) or not self.owns(call_id, identity) or len(calls) != 1
+                or self.signature(calls[0]) != identity or STATES.get(int(calls[0].status)) != 'active'
+                or bool(calls[0].multi_party)):
+            return False
+        def owned():
+            return (not self.acl_closed and not self.transport.failure
+                    and self.control_revision == revision and self.current(identity)
+                    and self.owns(call_id, identity) and guard())
+        try:
+            await self.transport.guarded(self.control.execute(f'AT+VTS={digit}', timeout=3, guard=owned), 6)
+        except StaleIdentity:
+            return False
         return True
 
     async def operate(self, selected, operation, value=None, call_id=None):
