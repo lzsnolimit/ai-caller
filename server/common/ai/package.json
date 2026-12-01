@@ -8,11 +8,11 @@
     "test": "tsx --test tests/*.test.ts"
   },
   "dependencies": {
-    "ws": "^8.19.0",
+    "ws": "^8.23.1",
     "zod": "^4.0.0"
   },
   "devDependencies": {
-    "@types/node": "^22.0.0",
+    "@types/node": "^22.20.7",
     "@types/ws": "^8.18.1",
     "tsx": "^4.19.2",
     "typescript": "^5.0.0"
