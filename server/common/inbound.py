@@ -3,8 +3,11 @@ import asyncio
 import contextlib
 import functools
 from pathlib import Path
+import secrets
 
 from .contracts import GatewayError
+from .diagnostics import exception_fields
+from .voices import check_model
 
 INBOUND_ANSWER_DELAY = 3
 QUERY_SECONDS = 6
@@ -109,13 +112,21 @@ class InboundWatcher:
         return calls[0]['id']
 
     async def answer(self, selected, call_id):
-        adapter = self.runtime.adapter
+        adapter, runtime = self.runtime.adapter, self.runtime
+        # 等待接听的同时核对语音模型能否启动。模型不可用时不接听：来电继续响铃，由手机处理。
+        model = asyncio.create_task(check_model()) if runtime.spawn == runtime.spawn_worker else None
         try:
             try:
                 identity = await asyncio.wait_for(adapter.call_identity(selected, call_id), QUERY_SECONDS)
             except Exception:
                 identity = None
             await asyncio.sleep(INBOUND_ANSWER_DELAY)
+            if model is not None:
+                try:
+                    await model
+                except GatewayError as error:
+                    runtime.diagnostics.write(secrets.token_hex(16), exception_fields(error, 'inbound_answer'))
+                    return
             # 等待期间来电消失、被本人接听、线路被占用或设备被隔离：放弃，不占线路。
             if not self.eligible(selected) or await self.ringing(selected) != call_id:
                 return
@@ -134,6 +145,8 @@ class InboundWatcher:
         except Exception:
             pass
         finally:
+            if model is not None and not model.done():
+                model.cancel()
             if self.candidates.get(selected) is asyncio.current_task():
                 self.candidates.pop(selected, None)
 

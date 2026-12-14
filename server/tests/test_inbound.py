@@ -483,3 +483,53 @@ class InboundTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(json.loads((folder / "meta.json").read_text(encoding="utf-8"))["state"], "failed")
         finally:
             await other.close()
+
+
+class InboundModelCheckTests(unittest.IsolatedAsyncioTestCase):
+    """With the real worker start path, an inbound call is answered only when the voice model can start."""
+    boot, until, ring, asyncTearDown = InboundTests.boot, InboundTests.until, InboundTests.ring, InboundTests.asyncTearDown
+
+    async def asyncSetUp(self):
+        await InboundTests.asyncSetUp(self)
+        self.runtime.spawn = self.runtime.spawn_worker
+        self.answered = []
+        async def answer(selected, call_id):
+            self.answered.append((selected, call_id))
+        self.runtime.answer_inbound = answer
+
+    async def test_model_ready_answers_and_model_failure_leaves_the_call_ringing(self):
+        async def ready(): pass
+        with patch('server.common.inbound.check_model', ready):
+            self.ring()
+            await self.until(lambda: self.answered)
+        self.assertEqual(self.answered, [(PHONE, 'call1')])
+        self.phones.current[PHONE] = []
+        self.phones.changed(PHONE)
+        self.answered.clear()
+        written = []
+        self.runtime.diagnostics.write = lambda key, value: written.append((len(key), value))
+        async def unavailable():
+            raise GatewayError('ai_model_unavailable', 503)
+        with patch('server.common.inbound.check_model', unavailable):
+            self.ring()
+            await self.until(lambda: written)
+            await asyncio.sleep(DELAY)
+        self.assertEqual((self.answered, self.phones.answers, self.phones.current[PHONE][0]['state']), ([], [], 'incoming'))
+        self.assertEqual(written, [(32, {'event': 'operation_failure', 'errorStage': 'inbound_answer',
+                                         'errorCode': 'ai_model_unavailable', 'errorType': 'GatewayError'})])
+
+    async def test_a_dropped_candidate_cancels_a_model_check_that_still_runs(self):
+        state = []
+        async def hang():
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                state.append('cancelled')
+                raise
+        with patch('server.common.inbound.check_model', hang):
+            self.ring()
+            await self.until(lambda: self.runtime.inbound.candidates)
+            await asyncio.sleep(DELAY / 3)      # The candidate is in the answer delay.
+            await self.runtime.inbound.close()
+            await asyncio.sleep(.02)
+        self.assertEqual((state, self.answered), (['cancelled'], []))

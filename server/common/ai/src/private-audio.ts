@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { Socket } from 'node:net';
+import { keypadResult, type KeypadArguments, type KeypadResult } from './keypad.js';
 
 const MAX_PENDING_PCM = 48000; // One second of PCM, as in the model input writer.
 const SEND_TIMEOUT_MS = 2000; // Match the model input writer's stalled-send deadline.
@@ -78,6 +79,7 @@ export class PrivateAudio extends EventEmitter {
   private output: PrivateAudioWriter | undefined;
   private stopped = false;
   private ready = false;
+  private controls = new Map<string, {resolve: (result: KeypadResult) => void; timer: NodeJS.Timeout; clean: () => void}>();
   get queuedBytes(): number { return this.output?.queuedBytes ?? 0; }
   constructor(private readonly fd: number) { super(); }
   async openAudio(_address?: string): Promise<void> {
@@ -106,6 +108,13 @@ export class PrivateAudio extends EventEmitter {
             const event = JSON.parse(payload.toString());
             if (event.type === 'audio.ready') { this.ready = true; this.emit('ready'); }
             else if (event.type === 'call.state') this.emit('callState', event.state);
+            else if (event.type === 'keypad.result') {
+              const pending = this.controls.get(event.id);
+              if (pending) {
+                const result = keypadResult.parse(event.result);
+                clearTimeout(pending.timer); pending.clean(); this.controls.delete(event.id); pending.resolve(result);
+              }
+            }
             else if (event.type === 'audio.closed') { this.emit('ended'); void this.close(); }
             else if (event.type === 'error') { this.emit('failure', 'gateway_audio'); void this.close(); }
             else throw new Error('Invalid control frame.');
@@ -128,7 +137,34 @@ export class PrivateAudio extends EventEmitter {
       throw new Error('Audio unavailable or invalid PCM.');
     this.output!.write(pcm);
   }
+  private control(value: Record<string, unknown>): void {
+    if (this.stopped || !this.ready || !this.socket || this.socket.writableLength > 65536) throw Error('Control unavailable');
+    const data = Buffer.from(JSON.stringify(value)), frame = Buffer.allocUnsafe(data.length + 5);
+    frame.writeUInt32BE(data.length + 1); frame[4] = 1; data.copy(frame, 5);
+    this.socket.write(frame, error => { if (error && !this.stopped) this.emit('failure', 'gateway_connection'); });
+  }
+  keypad(id: string, args: KeypadArguments, signal: AbortSignal): Promise<KeypadResult> {
+    if (signal.aborted || this.controls.size >= 16) return Promise.reject(Error('Control unavailable'));
+    return new Promise((resolve, reject) => {
+      const cancel = (): void => { try { this.control({type:'keypad.cancel', id}); } catch { /* close also cancels on the host */ } };
+      const timer = setTimeout(() => {
+        cancel(); this.controls.delete(id); signal.removeEventListener('abort', cancel);
+        // A lost result cannot provide trustworthy counts. Stop, never resend.
+        reject(Error('Control timeout')); this.emit('failure', 'keypad_result_timeout');
+      }, 55000);
+      this.controls.set(id, {resolve, timer, clean:()=>signal.removeEventListener('abort', cancel)});
+      signal.addEventListener('abort', cancel, {once:true});
+      try { this.control({type:'keypad.request', id, arguments:args}); }
+      catch { clearTimeout(timer); this.controls.delete(id); signal.removeEventListener('abort', cancel); reject(Error('Control unavailable')); }
+    });
+  }
   async close(): Promise<void> {
+    for (const pending of this.controls.values()) {
+      clearTimeout(pending.timer); pending.clean();
+      // No model result is sent after session close; host retains accurate partial counts.
+      pending.resolve({status:'unknown',reason:'transport_closed',requested:0,submitted:0,attempted:0,unknown_index:null,ivr_received:'unverified'});
+    }
+    this.controls.clear();
     this.stopped = true; this.ready = false; this.pending = Buffer.alloc(0); this.output?.close(); this.socket?.destroy();
   }
 }

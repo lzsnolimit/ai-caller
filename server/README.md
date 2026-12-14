@@ -46,18 +46,21 @@ This API has no authentication. Do not expose the port to the internet or to an 
   - `devices[i].inboundPrompt`: `{"configured":true|false}`. This shows if the phone has an inbound prompt.
   - `conversations[i].direction`: `"outbound"` or `"inbound"`.
   - The snapshot does not contain `capacity` or `audioLines`.
-- `POST /v1/discovery`: scan.
+- `POST /v1/discovery`: scan. During a call: 409 `line_busy`. A new pairing during a call also returns 409 `line_busy`.
 - `POST /v1/pairings`: `{"address":"AA:BB:CC:DD:EE:FF"}`. `GET/POST/DELETE /v1/pairings/{id}`: read progress, send the confirmation that the request needs, cancel. Do not mix numeric comparison, passkey and PIN.
 - `POST /v1/management/{address}/connect|disconnect|remove`: manage the target phone. The server rejects conflicting operations while a call, a pairing or a lease is active.
 - `POST /v1/conversations`: address, number and `task:{purpose,outcome,content,source}`. The server saves the file first, then dials natively and starts Live. On rejection, the server does not dial and does not queue:
   - Line busy: 409 `line_busy`.
   - Line recovering: 503 `line_recovering`.
+  - The realtime voice model cannot start a test session: 503 `ai_model_unavailable`.
   - Target phone call state needs a check: 409 `device_recovering`.
   - Target phone already has a call: 409 `phone_busy`.
 - `GET /v1/conversations`, `GET /v1/conversations/{id}`: conversation list and detail with the task snapshot. Items contain `direction`, `number` (the dialed number or a numeric caller ID, `null` when unknown), `answeredAt` and `endedAt` (Unix seconds, `null` if not yet). The list includes saved history (at most the latest 256 at startup). Filters: `?direction=outbound|inbound` and `?address=AA:BB:CC:DD:EE:FF`. Invalid values return 400 `invalid_direction` or `invalid_address`.
 - `GET /v1/conversations/{id}/transcript`: the saved full transcript `{"type":"transcript.record","conversationId","direction","state","complete":bool,"events":[{"seq","role":"caller|ai","eventId","text","startMs","endMs"}]}`. For a conversation in progress, it returns the part written so far (`complete:false`). Live updates use `WS .../transcript/events`.
 - `GET/PUT /v1/devices/{address}/inbound-prompt`: the inbound prompt of each phone. The PUT body is `{"content":"..."}`, UTF-8, at most 16 KiB. GET returns `{"address","content","default":bool,"guard":"..."}`. `default: true` means not configured, and `content` is the default text. A PUT with blank content restores the default. `guard` is the full read-only guard prompt. Errors: 400 `invalid_inbound_prompt`, 404 `device_not_found`, 503 `inbound_prompt_save_failed`. When you remove a device pairing, its inbound prompt is also removed.
 - `POST /v1/conversations/{id}/commands`, `POST .../end`: text instructions for the current conversation, and end.
+- `POST /v1/conversations/{id}/keypad`: operator keypad keys on the current call. The body is `{"digits":"12#","gap_ms":500}` (`gap_ms` is optional: 500 or 1000). The limits, the call ownership checks and the result are the same as for the model's `send_dtmf` tool (see [Tests and limitations](#tests-and-limitations)). The response is HTTP 200 with `status` `submitted`, `partial`, `cancelled`, `unknown` or `rejected`, and a `reason`. One sequence runs at a time; a second request gets `rejected` / `busy`. Without a session: 409 `conversation_not_active`.
+- `GET /v1/conversations/{id}/transcript/wait?after=<seq>&timeout=<seconds>`: long poll for clients without WebSocket. It answers at once when the live cache has events after `after` or the conversation is not in progress, otherwise at the timeout (0 to 60 seconds, default 25). The response is `{"type":"transcript.update","conversationId","state","live":bool,"revision","gap":bool,"events":[...]}`. `gap: true` means that the live cache does not hold all events after `after`; read `GET .../transcript` for the full text. Errors: 400 `invalid_transcript_cursor`, `invalid_timeout`.
 - `WS /v1/conversations/{id}/monitor`: the first byte 0/1 means phone/AI, then 24 kHz PCM. This is a separate copy and does not use the main audio lease.
 - `GET/PUT /v1/system-prompt`: `{"content":"..."}`. It applies only to the next task.
 
@@ -70,9 +73,15 @@ States: `dialing/answering/starting/active/ending/ended/failed/cleanup_failed`. 
 3. The server sends the answer command. The state is `answering`. The phone's call state decides the result: when the phone reports that the call is active, the answer succeeded. The AT or D-Bus reply does not decide it. If the call is not active within a limited time, the server cleans up as an answer failure (`failed`, `endReason` `answer_failed`): if the call still rings, the server does not hang up or reject, and releases the line. If the call is active, it hangs up by call identity. If it cannot read the phone state, it isolates the phone and waits for a check, and does not send hang-up.
 4. After the call is active, the server starts the AI. Lifecycle, hang-up and recovery rules are the same as for outbound calls.
 
+During the wait in step 2, the server starts a test session with the realtime voice model. If the model cannot start, the server does not answer and only writes a diagnostic: the phone continues to ring, and there is no conversation record of that call.
+
 Cases that the server does not handle: when the line is busy or recovering, or the phone needs a check, the gateway does not answer, reject or hang up. The phone handles the call (for example, it rings or goes to voicemail). If the caller hangs up during the wait, or the owner answers on the phone, the gateway stops and does not take the line.
 
 The inbound task: `systemPrompt` is the shared System Prompt plus the guard prompt. `purpose` and `outcome` are fixed text (ask politely and record who the caller is and why they call; do not answer questions; do not disclose our information). `content` is the inbound prompt of the phone, or the default text if not configured. The task snapshot is saved to `tasks/` with `direction:"inbound"`.
+
+### Linux pairing agent and trust
+
+On Linux, the first pairing registers the gateway's BlueZ agent as the default agent. The agent accepts a request only for the phone of a pairing session that is in progress, and rejects all other requests. Thus, while the gateway runs, a pairing request that BlueZ sends to the default agent for a different device is rejected; pair other devices with the system tools while the gateway is stopped. After a pairing, the gateway sets the phone to trusted in BlueZ. This applies to all Bluetooth profiles of that phone, not only to hands-free. A phone that was paired with an older version is not trusted: pair it again, or run `bluetoothctl trust <address>`.
 
 ### Guard prompt
 
@@ -134,6 +143,12 @@ The AI worker uses `WS /v1/conversations/{id}/events` to receive `{"type":"call.
 The Mac uses HFP `call/callsetup/callheld` notifications. Linux uses the PipeWire Telephony D-Bus objects and property signals. At connection, on state notifications and during recovery, the server checks the current call identity. After a successful check, it does not poll. If one event check fails, the server tries again at most two times, then keeps `unknown` and waits for a new event. It does not close healthy voice or AI. A real end, a change of call identity and a real audio link failure each follow their own cleanup path. WebSocket heartbeats and control lease renewal are not phone state queries.
 
 ## Tests and limitations
+
+Managed calls expose only `send_dtmf` to the configured Responses backend. Live supplies the call context; the backend also receives the task and system instructions. It selects a string such as `{"digits":"01*#","gap_ms":500}`. Strings contain 1–32 keys from `0–9`, `*`, and `#`. Leading zeros stay intact. The gap is 500 or 1000 ms; the default is 500 ms. Provider context limits still apply.
+
+Python sends one key at a time. It waits after each successful platform command, except the last. This software gap does not specify physical tone duration or silence. One sequence can run per call; busy requests are rejected. The total deadline is 45 seconds. Each native write checks call ownership. Call end, worker exit, disconnect, or cancellation stops remaining keys. On Linux, the gateway uses `SendTones` on the call object when it exists. The tested PipeWire Telephony has `SendTones` only on the phone object; then the gateway sends the keys only while our call is the phone's only call.
+
+Results contain status and counts, not digits. `submitted` means platform commands were accepted; IVR receipt stays `unverified`. `unknown` means a key may have been sent without confirmation. No automatic retry occurs. Private control frames are not sent to ordinary logs. The model still sees its generated digits, and spoken digits can enter existing transcripts or recordings. Actual API and Mac/Pi device checks remain required.
 
 The full offline check is `python3 scripts/check.py` at the repository root. First install `server/requirements-test.txt` and the AI npm dependencies. It runs the shared, Mac, launcher, real-worker stand-in, type and client syntax checks. See the root README. The shared suite below alone does not show that all checks pass.
 

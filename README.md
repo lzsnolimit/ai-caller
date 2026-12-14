@@ -142,6 +142,14 @@ python3 client/run.py
 
 Then open `http://127.0.0.1:5173/` and enter the gateway address on the page. See [client](client/README.md).
 
+### Use the command line or an AI agent
+
+`cli/ai_caller.py` controls the gateway without a browser: connect a phone, dial with a task, follow the conversation, send instructions, press keypad keys and hang up. `skills/ai-caller/` is an agent skill that uses it, so that an AI agent on the same computer can make and supervise a call. See [CLI](cli/README.md).
+
+```sh
+python3 cli/ai_caller.py status
+```
+
 ## Usage
 
 The console has three tabs: **Phones**, **Calls** and **Call instructions**. The top of the page shows the line state. Use the **中文 / EN** switch at the top right to change the language.
@@ -258,6 +266,7 @@ This project is experimental.
 | A call fails immediately with `audio_peer_closed` | The AI worker did not start: `node` was not found, or the key is missing | Make sure that the terminal can run `node -v` and that the key is set. Find `worker_exit` in `~/.local/share/ai-caller/logs/calls.jsonl`. |
 | Start fails with `system Bluetooth did not release the controller` | blueutil is not in `/opt/homebrew/bin/`, or system Bluetooth cannot turn off | Install blueutil. Close apps that use Bluetooth, then try again. |
 | On the Mac, the phone shows "not connected" | The Mac gateway does not accept connections that the phone starts. The gateway starts the connection. | In the console, select the phone and click Connect. |
+| Dial returns `ai_model_unavailable` | The gateway could not start a session with the realtime voice model (wrong key, model not available, or no network). The gateway did not dial. | Check the API key, the endpoint and the model, then dial again. |
 | Dial returns `ai_provider_not_configured` | The gateway process has no API key | Set `OPENAI_API_KEY` in the environment that starts the gateway, then restart it. |
 | Dial returns `line_busy` | Another call is in progress. The gateway has one call line. | Wait until the current call ends, or hang it up. |
 | Scan finds no phone | The phone is not discoverable | Keep the phone's Bluetooth settings page open during the scan. On a Mac, disconnect all phones first. |
@@ -301,6 +310,8 @@ server/               Gateway server (python -m server)
   phone_gateway/      Compatibility layer for the older CLI
   tests/, tests_mac/  Offline tests
 client/               Static web console (index.html, assets/, run.py)
+cli/                  Command-line client for scripts and AI agents (ai_caller.py)
+skills/ai-caller/     Agent skill that uses the CLI
 scripts/              check.py (all offline checks), voice sample tool
 docs/                 Architecture and design notes
 ```

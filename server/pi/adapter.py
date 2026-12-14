@@ -1,5 +1,6 @@
 """Resolve BlueZ and PipeWire objects by their actual address properties."""
 import asyncio
+import contextlib
 import re
 import xml.etree.ElementTree as ET
 
@@ -25,6 +26,9 @@ def plain(value):
     return value
 
 
+DISCOVERY_SECONDS = 10
+
+
 def device_name(props):
     """手机的蓝牙名称：优先 BlueZ Alias，其次 Name；未知为 None。
 
@@ -46,6 +50,7 @@ class DBusPhoneAdapter:
         self.pairings = None
         self.agent = None
         self.call_generations = {}
+        self.call_revisions = {}
         self.identity_tracking = False
         self.call_listeners = {}
         self.watch_gateways = {}
@@ -95,6 +100,7 @@ class DBusPhoneAdapter:
             path = message.path
         else:
             return
+        self.call_revisions[path] = self.call_revisions.get(path, 0) + 1
         self.on_change()
         for selected, callbacks in tuple(self.call_listeners.items()):
             gateway = self.watch_gateways.get(selected)
@@ -232,10 +238,17 @@ class DBusPhoneAdapter:
         if not adapters:
             raise GatewayError("bluetooth_adapter_missing", 503)
         path = adapters[0]
+        from dbus_next import Variant
+        # 手机的 HFP 走经典蓝牙。只做经典蓝牙查询：不混入附近没有名称的低功耗设备，手机名称也能在扫描内取回。
+        await self._call(self.system, BLUEZ, path, "org.bluez.Adapter1", "SetDiscoveryFilter",
+                         "a{sv}", [{"Transport": Variant("s", "bredr")}])
         await self._call(self.system, BLUEZ, path, "org.bluez.Adapter1", "StartDiscovery")
         try:
-            await asyncio.sleep(5)
-            return await self.devices()
+            await asyncio.sleep(DISCOVERY_SECONDS)
+            classic = {address_if_valid(props[DEVICE].get("Address")) for props in (await self.objects()).values()
+                       if DEVICE in props and (props[DEVICE].get("Paired") or "Class" in props[DEVICE])}
+            found = [device for device in await self.devices() if device["address"] in classic]
+            return sorted(found, key=lambda device: device["name"] is None)    # 有名称的排在前面
         finally:
             await self._call(self.system, BLUEZ, path, "org.bluez.Adapter1", "StopDiscovery")
 
@@ -248,7 +261,15 @@ class DBusPhoneAdapter:
             try:
                 await self._call(self.system, BLUEZ, "/org/bluez", "org.bluez.AgentManager1",
                                  "RegisterAgent", "os", ["/phone_gateway/agent", "KeyboardDisplay"])
+                # 手机一侧发起的确认请求走默认 agent。没有默认 agent 时 BlueZ 直接拒绝（"No agent available"）。
+                # agent 仍然只接受当前配对会话的目标设备。
+                await self._call(self.system, BLUEZ, "/org/bluez", "org.bluez.AgentManager1",
+                                 "RequestDefaultAgent", "o", ["/phone_gateway/agent"])
             except BaseException:
+                # RegisterAgent 可能已成功：撤销它，下一次配对才能重新注册。
+                with contextlib.suppress(Exception):
+                    await self._call(self.system, BLUEZ, "/org/bluez", "org.bluez.AgentManager1",
+                                     "UnregisterAgent", "o", ["/phone_gateway/agent"])
                 self.system.unexport("/phone_gateway/agent", self.agent)
                 self.agent = None
                 raise
@@ -258,6 +279,10 @@ class DBusPhoneAdapter:
                 interface=DEVICE, member="Pair")), 70)
             if reply is None or reply.message_type == MessageType.ERROR:
                 raise GatewayError("pairing_failed", 409)
+            # 已配对的手机设为受信任：它之后连接 HFP 不再向 agent 请求服务授权（agent 一律拒绝未经请求的授权）。
+            from dbus_next import Variant
+            await self._call(self.system, BLUEZ, path, "org.freedesktop.DBus.Properties", "Set",
+                             "ssv", [DEVICE, "Trusted", Variant("b", True)])
         except BaseException:
             try:
                 await self._call(self.system, BLUEZ, path, DEVICE, "CancelPairing")
@@ -324,6 +349,10 @@ class DBusPhoneAdapter:
                 return False
             raise
         if not supported:
+            # 已消失的通话对象，Introspect 返回空节点而不是错误。对象不在了就是本次电话已不存在。
+            objects = (await self._call(self.session, TELEPHONY, gateway, MANAGER, "GetManagedObjects"))[0]
+            if CALL not in objects.get(path, {}):
+                return False
             raise GatewayError("unsupported_capability", 503)
         # 最后一次读取：确认对象仍在；此前到达的增删信号已更新代次。
         objects = (await self._call(self.session, TELEPHONY, gateway, MANAGER, "GetManagedObjects"))[0]
@@ -332,6 +361,40 @@ class DBusPhoneAdapter:
         try:
             # 代次核对与发送之间没有 await。
             await self._call(self.session, TELEPHONY, path, CALL, "Hangup", guard=owned)
+        except IdentityChanged:
+            return False
+        return True
+
+    async def send_dtmf_owned(self, requested, call_id, identity, digit, guard):
+        if not isinstance(digit, str) or len(digit) != 1 or digit not in '0123456789*#':
+            raise GatewayError('invalid_dtmf')
+        if not self.identity_tracking or not identity:
+            return False
+        if not re.fullmatch(r'[A-Za-z0-9_]+', call_id):
+            return False
+        path, generation = identity
+        gateway = await self.gateway_path(requested)
+        if path != gateway + '/' + call_id:
+            return False
+        target = (path, CALL)
+        if 'SendTones' not in await self.methods(path, CALL):
+            # 实测的 PipeWire Telephony 只在手机对象上有 SendTones，按键发给该手机当前的通话。
+            # 所以只在本通是这部手机唯一的通话时才发送（见下）。
+            if 'SendTones' not in await self.methods(gateway, GATEWAY):
+                raise GatewayError('unsupported_capability', 503)
+            target = (gateway, GATEWAY)
+        revision = self.call_revisions.get(path, 0)
+        objects = (await self._call(self.session, TELEPHONY, gateway, MANAGER, 'GetManagedObjects'))[0]
+        props = objects.get(path, {}).get(CALL, {})
+        if props.get('State') != 'active' or props.get('Multiparty'):
+            return False
+        if target[0] == gateway and [p for p, value in objects.items() if CALL in value] != [path]:
+            return False
+        def owned():
+            return (self.call_generations.get(path, 0) == generation
+                    and self.call_revisions.get(path, 0) == revision and guard())
+        try:
+            await self._call(self.session, TELEPHONY, *target, 'SendTones', 's', [digit], guard=owned)
         except IdentityChanged:
             return False
         return True

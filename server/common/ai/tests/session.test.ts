@@ -25,6 +25,24 @@ class Model extends EventEmitter {
   event(value: unknown): void { this.emit('message', Buffer.from(JSON.stringify(value))); }
 }
 
+test('managed keypad keeps backend model, task context, and later operator instructions', async () => {
+  const audio = new Audio(), model = new Model();
+  const session = createAISession(audio, {key:'fixture',liveUrl:'wss://unused.invalid',conversationId:'call',
+    managed:true, instructions:'Task context',backendModel:'configured-backend',report:()=>{},onClosing:()=>{},
+    onFailure:()=>assert.fail('unexpected failure'),connect:()=>model as unknown as WebSocket,
+    keypad:async()=>({status:'submitted',reason:'commands_accepted',requested:1,submitted:1,attempted:1,unknown_index:null,ivr_received:'unverified'})});
+  audio.emit('ready'); model.emit('open'); model.event({type:'session.started'});
+  const backend = model.events[0]!.session.delegation.responses;
+  assert.equal(backend.model,'configured-backend');
+  assert.deepEqual(backend.tools.map((tool: {name:string})=>tool.name),['send_dtmf']);
+  assert(backend.instructions.includes('Task context'));
+  session.command({conversationId:'call',id:'a'.repeat(32),content:'Use the updated menu'});
+  model.event({type:'session.instructions.appended',client_event_id:'operator_'+'a'.repeat(32)});
+  const update = model.events.find(event=>event.type==='session.update');
+  assert(update!.session.delegation.responses.instructions.includes('Use the updated menu'));
+  session.close(); await new Promise(resolve=>setImmediate(resolve));
+});
+
 test('common AI supports independent hosts without CLI, phones or gateway APIs', async () => {
   const hosts = ['a', 'b'].map(id => {
     const text: Record<string, unknown>[] = [];

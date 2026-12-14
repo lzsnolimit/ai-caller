@@ -1,5 +1,6 @@
 import asyncio
 import unittest
+import unittest.mock
 from types import SimpleNamespace
 from aiohttp.test_utils import TestClient, TestServer
 from server.common.api import create_app
@@ -315,3 +316,86 @@ class PiCallTimeoutTests(unittest.IsolatedAsyncioTestCase):
                 await DBusPhoneAdapter._call(DBusPhoneAdapter.__new__(DBusPhoneAdapter), SlowBus(),
                     "org.bluez", "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_01", DEVICE, "Connect")
         self.assertEqual((caught.exception.code, caught.exception.status), ("phone_operation_timeout", 504))
+
+
+class PiPairingTests(unittest.IsolatedAsyncioTestCase):
+    """Scan and pairing calls to BlueZ, with a substitute bus."""
+    def phone(self, objects, reply_type=None):
+        from dbus_next import MessageType
+        calls = []
+        class System(Bus):
+            def export(self, path, agent): calls.append(('export', path))
+            def unexport(self, path, agent): calls.append(('unexport', path))
+            async def call(self, message):
+                calls.append((message.member, message.path))
+                return SimpleNamespace(message_type=reply_type or MessageType.METHOD_RETURN)
+        class Adapter(DBusPhoneAdapter):
+            fail = None
+            async def _call(self, bus, service, path, interface, method, signature='', body=None, guard=None):
+                if method == 'GetManagedObjects': return [objects]
+                calls.append((method, path, signature, body))
+                if method == self.fail: raise GatewayError('phone_operation_failed', 409)
+                return []
+        return Adapter(System(), Bus()), calls
+
+    async def test_scan_uses_classic_bluetooth_and_lists_named_phones_first(self):
+        import server.pi.adapter as module
+        objects = {'/org/bluez/hci0': {'org.bluez.Adapter1': {}},
+                   '/a': {DEVICE: {'Address': '11:11:11:11:11:11', 'Class': 0x7a020c}},
+                   '/b': {DEVICE: {'Address': '22:22:22:22:22:22', 'Name': 'Low energy lamp'}},
+                   '/c': {DEVICE: {'Address': '33:33:33:33:33:33', 'Class': 0x7a020c, 'Alias': 'Phone'}},
+                   '/d': {DEVICE: {'Address': '44:44:44:44:44:44', 'Paired': True}}}
+        phone, calls = self.phone(objects)
+        waits = []
+        async def sleep(seconds): waits.append(seconds)
+        with unittest.mock.patch.object(module.asyncio, 'sleep', sleep):
+            found = await phone.discover()
+        self.assertEqual(waits, [module.DISCOVERY_SECONDS])
+        self.assertEqual([(d['address'][:2], d['name']) for d in found], [('33', 'Phone'), ('11', None), ('44', None)])
+        self.assertEqual([c[0] for c in calls], ['SetDiscoveryFilter', 'StartDiscovery', 'StopDiscovery'])
+        self.assertEqual((calls[0][2], calls[0][3][0]['Transport'].value), ('a{sv}', 'bredr'))
+        missing, _ = self.phone({})
+        with self.assertRaises(GatewayError) as error:
+            await missing.discover()
+        self.assertEqual(error.exception.code, 'bluetooth_adapter_missing')
+
+    async def test_pairing_registers_the_default_agent_and_trusts_the_phone(self):
+        from dbus_next import MessageType
+        objects = {'/dev': {DEVICE: {'Address': PHONE}}}
+        phone, calls = self.phone(objects)
+        await phone.pair(PHONE, 'key')
+        self.assertEqual([c[0] for c in calls], ['export', 'RegisterAgent', 'RequestDefaultAgent', 'Pair', 'Set'])
+        self.assertEqual(calls[2][3], ['/phone_gateway/agent'])
+        trusted = calls[4]
+        self.assertEqual((trusted[1], trusted[2], trusted[3][:2], trusted[3][2].value), ('/dev', 'ssv', [DEVICE, 'Trusted'], True))
+        calls.clear()
+        await phone.pair(PHONE, 'key')     # The agent is registered one time.
+        self.assertEqual([c[0] for c in calls], ['Pair', 'Set'])
+        refused, calls = self.phone(objects, MessageType.ERROR)
+        with self.assertRaises(GatewayError) as error:
+            await refused.pair(PHONE, 'key')
+        self.assertEqual((error.exception.code, [c[0] for c in calls][-2:]), ('pairing_failed', ['Pair', 'CancelPairing']))
+        self.assertNotIn('Set', [c[0] for c in calls])
+        broken, calls = self.phone(objects)
+        broken.fail = 'RequestDefaultAgent'
+        with self.assertRaises(GatewayError):
+            await broken.pair(PHONE, 'key')
+        self.assertEqual(([c[0] for c in calls][-2:], broken.agent), (['UnregisterAgent', 'unexport'], None))
+
+    async def test_hangup_of_a_call_object_that_is_gone_is_not_an_unsupported_capability(self):
+        # The telephony service answers Introspect for a removed call object with an empty node.
+        calls = {}
+        class Adapter(DBusPhoneAdapter):
+            async def gateway_path(self, _): return GW
+            async def methods(self, path, interface): return set()
+            async def _call(self, bus, service, path, interface, method, signature='', body=None, guard=None):
+                assert method == 'GetManagedObjects'
+                return [calls]
+        phone = Adapter(Bus(), Bus())
+        phone.identity_tracking = True
+        identity = (GW + '/call1', 0)
+        self.assertFalse(await phone.hangup_owned(PHONE, 'call1', identity))
+        calls[GW + '/call1'] = {CALL: {'State': 'active'}}
+        with self.assertRaises(GatewayError) as error:
+            await phone.hangup_owned(PHONE, 'call1', identity)
+        self.assertEqual(error.exception.code, 'unsupported_capability')

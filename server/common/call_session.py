@@ -9,6 +9,7 @@ import time
 
 from .contracts import GatewayError
 from .call_state import CallState
+from .keypad import Keypad
 from .diagnostics import exception_fields, sanitize
 from .recording import CallRecorder, recording_enabled
 
@@ -189,6 +190,7 @@ class CallSession:
         self.finishing = False
         self.done = asyncio.Event()
         self.cleanup_task = None
+        self.keypad = Keypad(self)
 
     def notify(self):
         self.runtime.notify()
@@ -243,6 +245,8 @@ class CallSession:
         item = self.item
         item["state"] = "starting"
         def call_changed():
+            if self.tracker.state != 'active':
+                self.keypad.cancel(self.keypad.active[0] if self.keypad.active else '')
             self.diagnostics.write(item['id'], {'event': 'call_state', **self.tracker.snapshot()})
             self.notify()
         self.tracker = CallState(self.adapter, item, call_changed)
@@ -290,6 +294,7 @@ class CallSession:
         except Exception:
             item["error"] = "ai_worker_failed"
         finally:
+            self.keypad.cancel()
             if not self.finishing:
                 remote = self.tracker is not None and self.tracker.state == 'ended'
                 reason = 'remote_end' if remote else ('ai_failed' if item['error'] else 'worker_exit')
@@ -372,6 +377,7 @@ class CallSession:
             await self.done.wait()
             return
         self.finishing = True
+        self.keypad.cancel()
         item = self.item
         item['endReason'] = reason
         item['state'] = 'ending'
@@ -406,6 +412,7 @@ class CallSession:
         await self.settle(local, self.item['cleanup'].get('phone') == 'ended')
 
     async def release_local(self, retry=False):
+        await self.keypad.close()
         ok = True
         item = self.item
         if self.watcher and not self.watcher.done():

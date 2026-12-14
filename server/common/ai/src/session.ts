@@ -5,6 +5,7 @@ import { ModelAudioWriter } from './model-audio.js';
 import { Telemetry } from './telemetry.js';
 import { validateVoice } from './voices.js';
 import { Commands } from './commands.js';
+import { DelegatedKeypad, keypadInstructions, keypadTool, type KeypadArguments, type KeypadResult } from './keypad.js';
 
 /** PCM16LE, mono, 24 kHz. The host owns devices, calls and transport startup. */
 export interface DuplexAudio extends EventEmitter {
@@ -21,6 +22,7 @@ export interface SessionOptions {
   onTranscript?: ((event: Record<string, unknown>) => void) | undefined;
   connect?: (url: string, options: WebSocket.ClientOptions) => WebSocket;
   commandTimeoutMs?: number;
+  keypad?: (id: string, args: KeypadArguments, signal: AbortSignal) => Promise<KeypadResult>;
 }
 /** One independent model session; no OS, HTTP server, dialing or process ownership. */
 export function createAISession(gateway: DuplexAudio, options: SessionOptions) {
@@ -29,7 +31,21 @@ export function createAISession(gateway: DuplexAudio, options: SessionOptions) {
   const seconds = options.seconds ?? 0;
   const taskInstructions = options.instructions ?? '';
   const telemetry = new Telemetry(diagnostic => report({ diagnostic }));
-  const commands = new Commands(options.conversationId, report, options.commandTimeoutMs);
+  const operatorInstructions = new Map<string, string>();
+  let backendInstructions = taskInstructions;
+  const commands = new Commands(options.conversationId, event => {
+    const id = event.commandId;
+    const content = typeof id === 'string' ? operatorInstructions.get(id) : undefined;
+    if (content && event.commandStatus === 'injected' && options.keypad) {
+      backendInstructions += '\nOperator instruction:\n' + content;
+      try {
+        model?.send(JSON.stringify({type:'session.update', session:{delegation:{type:'responses',
+          responses:{instructions:backendInstructions + '\n' + keypadInstructions}}}}));
+      } catch { fail('keypad_context_update'); }
+    }
+    if (typeof id === 'string' && event.commandStatus !== 'written') operatorInstructions.delete(id);
+    report(event);
+  }, options.commandTimeoutMs);
   let model: WebSocket | undefined;
   let connectionStart = 0;
   let modelAudio: ModelAudioWriter | undefined;
@@ -45,6 +61,10 @@ export function createAISession(gateway: DuplexAudio, options: SessionOptions) {
   let outputTranscriptCharacters = 0;
   let answered = !options.waitForAnswer;
   let greetingSent = false;
+  const keypad = options.keypad ? new DelegatedKeypad(event => {
+    if (!started || closing || model?.readyState !== WebSocket.OPEN) throw Error('Model unavailable');
+    model.send(JSON.stringify(event));
+  }, options.keypad, () => fail('keypad_control')) : undefined;
   const stats = setInterval(() => telemetry.emit('audio_stats', {
     ...telemetry.snapshot(), inputBytes, outputBytes,
     modelQueuedBytes: modelAudio?.queuedBytes ?? 0,
@@ -74,6 +94,7 @@ export function createAISession(gateway: DuplexAudio, options: SessionOptions) {
   function close(): void {
     if (closing) return;
     closing = true;
+    keypad?.close();
     commands.close();
     clearTimeout(startup);
     clearTimeout(duration);
@@ -143,11 +164,13 @@ export function createAISession(gateway: DuplexAudio, options: SessionOptions) {
             model: 'gpt-live-1',
             store: false,
             instructions:
-              taskInstructions || 'You are a concise telephone voice assistant. State that you are an AI assistant. Speak the same language as the caller. Do not claim to perform actions you have not performed.',
+              (taskInstructions || 'You are a concise telephone voice assistant. State that you are an AI assistant. Speak the same language as the caller. Do not claim to perform actions you have not performed.') + (keypad ? '\n' + keypadInstructions : ''),
             audio: { format: { type: 'audio/pcm', rate: 24000 }, output: { voice } },
             delegation: {
               type: 'responses',
-              responses: { model: options.backendModel?.trim() || 'gpt-6-luna' },
+              responses: { model: options.backendModel?.trim() || 'gpt-6-luna',
+                ...(keypad ? {instructions: taskInstructions + '\n' + keypadInstructions,
+                  tools: [keypadTool], tool_choice: 'auto', parallel_tool_calls: false} : {}) },
             },
           },
         })
@@ -160,6 +183,7 @@ export function createAISession(gateway: DuplexAudio, options: SessionOptions) {
           .passthrough()
           .parse(JSON.parse(raw.toString()));
         telemetry.observe(event);
+        keypad?.observe(event);
         if (commands.observe(event)) return;
         if (event.type === 'session.started' && !closing) {
           telemetry.stage('model_session_setup', performance.now() - connectionStart);
@@ -202,6 +226,7 @@ export function createAISession(gateway: DuplexAudio, options: SessionOptions) {
         } else if (event.type === 'session.closed') {
           finalized = true;
           closing = true;
+          keypad?.close();
           commands.close();
           clearTimeout(startup);
           clearTimeout(duration);
@@ -246,6 +271,7 @@ export function createAISession(gateway: DuplexAudio, options: SessionOptions) {
     });
     model.on('close', () => {
       closing = true;
+      keypad?.close();
       commands.close();
       clearTimeout(startup);
       clearTimeout(duration);
@@ -280,6 +306,8 @@ export function createAISession(gateway: DuplexAudio, options: SessionOptions) {
   return {
     close,
     command(command: { conversationId: string; id: string; content: string }): void {
+      if (options.keypad && operatorInstructions.size < 128 && !operatorInstructions.has(command.id))
+        operatorInstructions.set(command.id, command.content);
       commands.send(command, model, started && !closing);
     },
   };

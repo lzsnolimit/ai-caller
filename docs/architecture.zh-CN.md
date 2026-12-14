@@ -211,7 +211,7 @@ sequenceDiagram
 2. 线路空闲（否则 `line_busy`、`line_recovering`）。
 3. 没有底层控制租约（否则 `line_busy`）。
 4. 目标手机未被隔离（否则 `device_recovering`），已连接，且没有通话（否则 `phone_busy`）。
-5. AI 依赖和模型 provider 已配置。
+5. AI 依赖和模型 provider 已配置，并且实时语音模型能启动一个测试会话（否则 `ai_model_unavailable`）。
 6. 任务有效且已写入磁盘。写入失败时不拨号（`task_save_failed`）。
 
 任何一项失败，Server 释放线路且不拨号。拨号之后如果拨号结果或 worker 启动失败，会话以 `start_failed` 走同一套收尾。
@@ -307,6 +307,7 @@ flowchart LR
 | 线路占用或恢复中 | 拒绝拨号（`line_busy`、`line_recovering`），不接听来电。 |
 | 任务保存失败 | 不拨号（`task_save_failed`）。 |
 | 拨号报错，但平台已拥有一通电话 | Server 读取平台拥有的 call ID 和身份，再按身份收尾。 |
+| 实时语音模型无法启动测试会话 | 去电：不拨号（`ai_model_unavailable`）。来电：不接听；手机继续响铃，网关不保留这通来电的会话记录。 |
 | AI worker 无法启动或退出 | `audio_peer_closed` 或 `ai_worker_failed`；以 `ai_failed` 或 `worker_exit` 收尾。 |
 | Worker 不退出 | 先 SIGTERM，18 秒后 SIGKILL。仍未退出时记为 `worker_exit_failed`，线路进入 `recovering`。 |
 | 音频桥无法关闭 | `audio_cleanup_failed`，线路进入 `recovering`；`end` 会再次尝试。 |

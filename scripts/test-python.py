@@ -4,7 +4,7 @@ import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-GROUPS = ('server/tests', 'server/tests_mac', 'server/common/ai/tests')
+GROUPS = ('server/tests', 'server/tests_mac', 'server/common/ai/tests', 'cli/tests')
 sys.path[:0] = [str(ROOT), str(ROOT / 'server')]
 
 

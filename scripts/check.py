@@ -11,6 +11,7 @@ CHECKS = {
     'AI types': ['npm', '--prefix', 'server/common/ai', 'run', 'typecheck'],
     'AI tests': ['npm', '--prefix', 'server/common/ai', 'test'],
     'Client syntax': ['node', '--check', 'client/assets/app.js'],
+    'CLI syntax': [sys.executable, '-m', 'py_compile', 'cli/ai_caller.py'],
 }
 
 

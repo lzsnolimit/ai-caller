@@ -25,7 +25,7 @@ class ValidationTests(unittest.TestCase):
             self.assertEqual(checks.run(['fixture-missing-tool'])[0], 1)
 
     def test_required_python_groups_include_platform_and_launcher(self):
-        self.assertEqual(set(validation.GROUPS), {'server/tests', 'server/tests_mac', 'server/common/ai/tests'})
+        self.assertEqual(set(validation.GROUPS), {'server/tests', 'server/tests_mac', 'server/common/ai/tests', 'cli/tests'})
 
     def test_missing_group_is_not_success(self):
         root = Path(tempfile.gettempdir()) / 'ai-caller/validation-tests' / secrets.token_hex(8)

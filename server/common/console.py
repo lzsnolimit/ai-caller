@@ -117,6 +117,8 @@ def install(app, adapter, hub, store=None):
         return ws
 
     async def discover(request):
+        if not runtime.line.idle():
+            raise GatewayError("line_busy", 409)   # A scan can disturb the audio of a call.
         return web.json_response({"devices": await adapter.discover()})
 
     async def pairing(request):
@@ -126,6 +128,8 @@ def install(app, adapter, hub, store=None):
             selected = address(body.get("address"))
             if runtime.busy(selected) or hub.lease:
                 raise GatewayError("phone_busy", 409)
+            if not runtime.line.idle():
+                raise GatewayError("line_busy", 409)
             return web.json_response(await pairings.start(selected), status=202)
         if request.method == "DELETE":
             await pairings.cancel(key)
@@ -225,6 +229,35 @@ def install(app, adapter, hub, store=None):
                                   'state': item['state'], 'complete': item['state'] not in ACTIVE, 'events': events},
                                  headers={'Cache-Control': 'no-store'})
 
+    async def transcript_wait(request):
+        # 长轮询：有新转写或会话不再进行时立刻返回，否则等到超时。给不用 WebSocket 的命令行客户端。
+        item = runtime.get(request.match_info['key'])
+        after, _ = transcript_cursor(request)
+        try:
+            seconds = float(request.query.get('timeout', '25'))
+            if not 0 <= seconds <= 60:
+                raise ValueError()
+        except ValueError:
+            raise GatewayError('invalid_timeout') from None
+        live = ACTIVE - {'cleanup_failed'}
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + seconds
+        queue = asyncio.Queue(maxsize=1)
+        buffer = runtime.transcripts.get(item)
+        buffer.listeners.add(queue)
+        try:
+            while buffer.revision <= after and item['state'] in live and loop.time() < deadline:
+                with contextlib.suppress(asyncio.TimeoutError):
+                    await asyncio.wait_for(queue.get(), deadline - loop.time())
+        finally:
+            buffer.listeners.discard(queue)
+        first = buffer.events[0]['seq'] if buffer.events else buffer.revision + 1
+        return web.json_response({'type': 'transcript.update', 'conversationId': item['id'], 'state': item['state'],
+                                  'live': item['state'] in live, 'revision': buffer.revision,
+                                  'gap': buffer.truncated or after < first - 1 or after > buffer.revision,
+                                  'events': [e for e in buffer.events if e['seq'] > after]},
+                                 headers={'Cache-Control': 'no-store'})
+
     async def transcript_events(request):
         item = runtime.get(request.match_info['key'])
         after, cache_id = transcript_cursor(request)
@@ -271,6 +304,9 @@ def install(app, adapter, hub, store=None):
 
     async def command(request):
         return web.json_response(await runtime.command(request.match_info["key"], await request.json()), status=202)
+
+    async def keypad(request):
+        return web.json_response(await runtime.keypad(request.match_info["key"], await request.json()))
 
     async def monitor(request):
         key = request.match_info["key"]
@@ -351,10 +387,12 @@ def install(app, adapter, hub, store=None):
     app.router.add_get("/v1/conversations/{key}/events", call_events)
     app.router.add_post("/v1/conversations/{key}/end", end)
     app.router.add_post("/v1/conversations/{key}/commands", command)
+    app.router.add_post("/v1/conversations/{key}/keypad", keypad)
     app.router.add_get("/v1/conversations/{key}/monitor", monitor)
     app.router.add_get("/v1/conversations/{key}/recording", recording)
     app.router.add_get("/v1/conversations/{key}/transcript", transcript_history)
     app.router.add_get("/v1/conversations/{key}/transcript/events", transcript_events)
+    app.router.add_get("/v1/conversations/{key}/transcript/wait", transcript_wait)
     app.router.add_get("/v1/system-prompt", prompt)
     app.router.add_put("/v1/system-prompt", prompt)
 

@@ -60,6 +60,7 @@ if (values.status) {
     key, liveUrl, managed, voice, instructions: taskInstructions, seconds,
     authHeader: process.env.OPENAI_LIVE_AUTH_HEADER, backendModel: process.env.OPENAI_BACKEND_MODEL,
     conversationId: process.env.PHONE_CONVERSATION_ID,
+    ...(managed && gateway instanceof PrivateAudio ? {keypad: gateway.keypad.bind(gateway)} : {}),
     waitForAnswer: values['call-test'], testGreeting: values['test-greeting'], report,
     onFailure: () => { process.exitCode = 1; },
     onTranscript: event => text?.append(event),

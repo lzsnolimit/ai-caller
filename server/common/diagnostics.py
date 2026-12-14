@@ -25,7 +25,7 @@ ERROR_CODES = FAILURES | {'audio_ready_timeout', 'audio_reader_timeout', 'invali
     'audio_transport_timeout', 'audio_peer_closed', 'audio_backpressure', 'invalid_pcm_frame',
     'audio_not_ready', 'sco_closed', 'sco_accept_failed', 'audio_cleanup_failed', 'audio_busy',
     'phone_disconnected', 'native_transport_failed', 'hfp_query_timeout', 'hfp_query_failed',
-    'hfp_control_unsynchronized', 'unclassified'}
+    'hfp_control_unsynchronized', 'ai_model_unavailable', 'unclassified'}
 ERROR_STAGES = {'reader_ready', 'sco_start', 'capture_transport', 'playback_handoff', 'control_transport',
     'audio_monitor', 'audio_cleanup', 'api_request', 'conversation_record', 'inbound_answer', 'call_recording'}
 
