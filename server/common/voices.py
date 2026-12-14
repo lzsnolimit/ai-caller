@@ -20,6 +20,7 @@ CATALOG = json.loads((Path(__file__).parent / 'voice-catalog.json').read_text())
 VOICE_IDS = frozenset(v['id'] for v in CATALOG['voices'])
 MAX_PCM = 8 * 24000 * 2
 PREVIEW_TIMEOUT = 20
+MODEL_CHECK_SECONDS = 8
 
 
 async def _send_silence(ws):
@@ -68,6 +69,37 @@ def provider_settings():
     if not key or parsed.scheme != 'wss' or not parsed.netloc or parsed.username or parsed.password or parsed.query or parsed.fragment:
         raise GatewayError('ai_provider_not_configured', 503)
     return url, ({header: key} if header else {'Authorization': 'Bearer ' + key})
+
+
+async def check_model():
+    """Start one model session and close it. Raises when the realtime voice model cannot start.
+
+    An outbound call runs this before the dial: a call that the AI cannot serve is not placed.
+    """
+    url, headers = await asyncio.to_thread(provider_settings)
+    try:
+        async with asyncio.timeout(MODEL_CHECK_SECONDS):
+            async with aiohttp.ClientSession(trust_env=False) as client:
+                async with client.ws_connect(url, headers=headers, max_msg_size=1024 * 1024,
+                                             timeout=aiohttp.ClientWSTimeout(ws_close=1)) as ws:
+                    await ws.send_json({'type': 'session.start', 'session': {
+                        'model': 'gpt-live-1', 'store': False, 'instructions': 'Connection check. Stay silent.',
+                        'audio': {'format': {'type': 'audio/pcm', 'rate': 24000}, 'output': {'voice': CATALOG['defaultVoice']}},
+                        'delegation': {'type': 'responses', 'responses': {
+                            'model': os.environ.get('OPENAI_BACKEND_MODEL', '').strip() or 'gpt-6-luna'}}}})
+                    while True:
+                        message = await ws.receive()
+                        if message.type != aiohttp.WSMsgType.TEXT:
+                            raise GatewayError('ai_model_unavailable', 503)
+                        kind = json.loads(message.data).get('type')
+                        if kind == 'session.started':
+                            return
+                        if kind == 'error':
+                            raise GatewayError('ai_model_unavailable', 503)
+    except GatewayError:
+        raise
+    except (TimeoutError, aiohttp.ClientError, OSError, ValueError, AttributeError):
+        raise GatewayError('ai_model_unavailable', 503) from None
 
 
 class VoicePreviews:

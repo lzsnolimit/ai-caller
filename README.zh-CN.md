@@ -266,6 +266,7 @@ python3 cli/ai_caller.py status
 | 拨号后马上失败，错误为 `audio_peer_closed` | AI 进程没有启动：找不到 `node`，或没有密钥 | 确认终端能运行 `node -v`，并已设置密钥。在 `~/.local/share/ai-caller/logs/calls.jsonl` 中查找 `worker_exit`。 |
 | 启动报 `system Bluetooth did not release the controller` | blueutil 不在 `/opt/homebrew/bin/`，或系统蓝牙无法关闭 | 安装 blueutil。关闭占用蓝牙的应用后重试。 |
 | Mac 上手机显示未连接 | Mac 网关不接受手机主动连接，连接由网关发起 | 在控制台中选择手机，点击“连接”。 |
+| 拨号返回 `ai_model_unavailable` | 网关无法与实时语音模型建立会话（密钥错误、模型不可用或没有网络）。网关没有拨号。 | 检查 API 密钥、接口地址和模型，然后重新拨号。 |
 | 拨号返回 `ai_provider_not_configured` | 网关进程没有 API 密钥 | 在启动网关的环境中设置 `OPENAI_API_KEY`，然后重启网关。 |
 | 拨号返回 `line_busy` | 已有通话在进行，网关只有一条线路 | 等当前通话结束，或先挂断。 |
 | 扫描找不到手机 | 手机没有处于可被发现状态 | 扫描期间保持手机的蓝牙设置页面打开。在 Mac 上先断开所有手机。 |

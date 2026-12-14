@@ -6,6 +6,8 @@ All notable changes to this project are recorded in this file. The format follow
 
 ### Fixed
 
+- An outbound call starts a test session with the realtime voice model before the dial. When the model cannot start, the dial returns 503 `ai_model_unavailable` and no call is placed.
+- Linux: a call that the other party ended is no longer recorded as `failed` with `phone_hangup_failed`. A call object that is gone is not treated as an unsupported hang-up.
 - Linux: the phone scan uses classic Bluetooth only and runs for 10 seconds, so the list shows phones with their names and not nearby low-energy devices.
 - Linux: the pairing agent is the default agent, and a paired phone is set to trusted. Before, a confirmation from the phone side had no agent, and the phone's hands-free connection was rejected after pairing.
 - Linux: keypad keys use the phone-level `SendTones` when the call object has no such method.

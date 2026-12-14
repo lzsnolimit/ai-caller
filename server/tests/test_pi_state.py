@@ -381,3 +381,21 @@ class PiPairingTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(GatewayError):
             await broken.pair(PHONE, 'key')
         self.assertEqual(([c[0] for c in calls][-1], broken.agent), ('unexport', None))
+
+    async def test_hangup_of_a_call_object_that_is_gone_is_not_an_unsupported_capability(self):
+        # The telephony service answers Introspect for a removed call object with an empty node.
+        calls = {}
+        class Adapter(DBusPhoneAdapter):
+            async def gateway_path(self, _): return GW
+            async def methods(self, path, interface): return set()
+            async def _call(self, bus, service, path, interface, method, signature='', body=None, guard=None):
+                assert method == 'GetManagedObjects'
+                return [calls]
+        phone = Adapter(Bus(), Bus())
+        phone.identity_tracking = True
+        identity = (GW + '/call1', 0)
+        self.assertFalse(await phone.hangup_owned(PHONE, 'call1', identity))
+        calls[GW + '/call1'] = {CALL: {'State': 'active'}}
+        with self.assertRaises(GatewayError) as error:
+            await phone.hangup_owned(PHONE, 'call1', identity)
+        self.assertEqual(error.exception.code, 'unsupported_capability')

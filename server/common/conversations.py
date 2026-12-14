@@ -17,7 +17,7 @@ from .call_session import ACTIVE, COMMAND_TIMEOUT, CallSession, DeviceRecovery, 
 from .ai_audio import WorkerAudio
 from .inbound import InboundWatcher, load_guard_prompt
 from .records import ConversationRecords
-from .voices import CATALOG, provider_settings, validate_voice
+from .voices import CATALOG, check_model, provider_settings, validate_voice
 
 from .transcripts import Transcripts, WorkerTranscripts
 
@@ -219,6 +219,7 @@ class Conversations:
                     raise GatewayError("phone_busy", 409)
                 if self.spawn == self.spawn_worker:
                     self.preflight()
+                    await check_model()     # No dial when the voice model cannot start.
                 task = await asyncio.to_thread(self.store.task, body.get("task"), self.prompt, body["voice"])
             except BaseException:
                 self.line.release(session)

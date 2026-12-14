@@ -126,6 +126,10 @@ class ManagedAudioTests(unittest.IsolatedAsyncioTestCase):
             'NODE_EXTRA_CA_CERTS':str(self.cert), 'OPENAI_BACKEND_MODEL':'gpt-6-luna',
             'PHONE_VOICE_SAMPLE_DIR': str(self.root / 'samples')})
         self.env.start()
+        # The model check before a dial has its own tests. This fixture has a self-signed certificate.
+        async def model_ok(): pass
+        self.model_check = patch('server.common.conversations.check_model', model_ok)
+        self.model_check.start()
         self.phones = Phones()
         self.audio = {}
         def factory(address):
@@ -139,6 +143,7 @@ class ManagedAudioTests(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self):
         await self.client.close()
         await self.model_server.close()
+        self.model_check.stop()
         self.env.stop()
 
     async def until(self, condition):

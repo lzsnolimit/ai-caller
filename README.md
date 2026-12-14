@@ -266,6 +266,7 @@ This project is experimental.
 | A call fails immediately with `audio_peer_closed` | The AI worker did not start: `node` was not found, or the key is missing | Make sure that the terminal can run `node -v` and that the key is set. Find `worker_exit` in `~/.local/share/ai-caller/logs/calls.jsonl`. |
 | Start fails with `system Bluetooth did not release the controller` | blueutil is not in `/opt/homebrew/bin/`, or system Bluetooth cannot turn off | Install blueutil. Close apps that use Bluetooth, then try again. |
 | On the Mac, the phone shows "not connected" | The Mac gateway does not accept connections that the phone starts. The gateway starts the connection. | In the console, select the phone and click Connect. |
+| Dial returns `ai_model_unavailable` | The gateway could not start a session with the realtime voice model (wrong key, model not available, or no network). The gateway did not dial. | Check the API key, the endpoint and the model, then dial again. |
 | Dial returns `ai_provider_not_configured` | The gateway process has no API key | Set `OPENAI_API_KEY` in the environment that starts the gateway, then restart it. |
 | Dial returns `line_busy` | Another call is in progress. The gateway has one call line. | Wait until the current call ends, or hang it up. |
 | Scan finds no phone | The phone is not discoverable | Keep the phone's Bluetooth settings page open during the scan. On a Mac, disconnect all phones first. |

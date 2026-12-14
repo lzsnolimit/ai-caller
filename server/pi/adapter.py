@@ -344,6 +344,10 @@ class DBusPhoneAdapter:
                 return False
             raise
         if not supported:
+            # 已消失的通话对象，Introspect 返回空节点而不是错误。对象不在了就是本次电话已不存在。
+            objects = (await self._call(self.session, TELEPHONY, gateway, MANAGER, "GetManagedObjects"))[0]
+            if CALL not in objects.get(path, {}):
+                return False
             raise GatewayError("unsupported_capability", 503)
         # 最后一次读取：确认对象仍在；此前到达的增删信号已更新代次。
         objects = (await self._call(self.session, TELEPHONY, gateway, MANAGER, "GetManagedObjects"))[0]

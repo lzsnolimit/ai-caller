@@ -52,6 +52,7 @@ API 和同源 UI 的默认地址为 `127.0.0.1:8765`。Linux 若要在可信局�
 - `POST /v1/conversations`：地址、号码与 `task:{purpose,outcome,content,source}`，先保存文件，再原生拨号并启动 Live。拒绝时不拨号、不排队：
   - 线路占用：409 `line_busy`。
   - 线路恢复中：503 `line_recovering`。
+  - 实时语音模型无法启动测试会话：503 `ai_model_unavailable`。
   - 目标手机电话状态待核对：409 `device_recovering`。
   - 目标手机已有电话：409 `phone_busy`。
 - `GET /v1/conversations`、`GET /v1/conversations/{id}`：会话列表/详情与 task 快照。条目含 `direction`、`number`（拨出的号码或数字来电号码，未知时为 `null`）、`answeredAt`、`endedAt`（Unix 秒，未发生时为 `null`）。列表包含存盘的历史会话（启动时最多加载最近 256 条），支持 `?direction=outbound|inbound` 和 `?address=AA:BB:CC:DD:EE:FF` 过滤；参数无效返回 400 `invalid_direction` 或 `invalid_address`。

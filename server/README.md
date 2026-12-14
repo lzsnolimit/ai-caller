@@ -52,6 +52,7 @@ This API has no authentication. Do not expose the port to the internet or to an 
 - `POST /v1/conversations`: address, number and `task:{purpose,outcome,content,source}`. The server saves the file first, then dials natively and starts Live. On rejection, the server does not dial and does not queue:
   - Line busy: 409 `line_busy`.
   - Line recovering: 503 `line_recovering`.
+  - The realtime voice model cannot start a test session: 503 `ai_model_unavailable`.
   - Target phone call state needs a check: 409 `device_recovering`.
   - Target phone already has a call: 409 `phone_busy`.
 - `GET /v1/conversations`, `GET /v1/conversations/{id}`: conversation list and detail with the task snapshot. Items contain `direction`, `number` (the dialed number or a numeric caller ID, `null` when unknown), `answeredAt` and `endedAt` (Unix seconds, `null` if not yet). The list includes saved history (at most the latest 256 at startup). Filters: `?direction=outbound|inbound` and `?address=AA:BB:CC:DD:EE:FF`. Invalid values return 400 `invalid_direction` or `invalid_address`.

@@ -211,7 +211,7 @@ sequenceDiagram
 2. 线路空闲（否则 `line_busy`、`line_recovering`）。
 3. 没有底层控制租约（否则 `line_busy`）。
 4. 目标手机未被隔离（否则 `device_recovering`），已连接，且没有通话（否则 `phone_busy`）。
-5. AI 依赖和模型 provider 已配置。
+5. AI 依赖和模型 provider 已配置，并且实时语音模型能启动一个测试会话（否则 `ai_model_unavailable`）。
 6. 任务有效且已写入磁盘。写入失败时不拨号（`task_save_failed`）。
 
 任何一项失败，Server 释放线路且不拨号。拨号之后如果拨号结果或 worker 启动失败，会话以 `start_failed` 走同一套收尾。

@@ -7,8 +7,11 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
+from server.common import voices
 from server.common.api import create_app
+from server.common.contracts import GatewayError
 from server.common.storage import Store
 from server.tests.test_console import Phones, Process, PHONE, TASK
 
@@ -111,3 +114,51 @@ class AgentAPITests(unittest.IsolatedAsyncioTestCase):
         final = (await asyncio.wait_for(waiting, 2))[1]
         self.assertEqual((final['live'], final['events']), (False, []))
         self.assertEqual((await self.wait(key, 'after=0&timeout=5'))[1]['state'], 'ended')
+
+    async def test_no_dial_when_the_voice_model_cannot_start(self):
+        self.runtime.spawn = self.runtime.spawn_worker
+        async def unavailable():
+            raise GatewayError('ai_model_unavailable', 503)
+        with patch.object(self.runtime, 'preflight'), patch('server.common.conversations.check_model', unavailable):
+            response = await self.client.post('/v1/conversations', json={'address': PHONE, 'number': '+123', 'task': TASK})
+        self.assertEqual((response.status, await response.json()), (503, {'error': {'code': 'ai_model_unavailable'}}))
+        self.assertEqual((self.phones.dials, self.runtime.line.idle(), self.runtime.items), ([], True, {}))
+
+
+class ModelCheckTests(unittest.IsolatedAsyncioTestCase):
+    """The check before a dial: one model session that starts, or a stable error."""
+    async def asyncSetUp(self):
+        self.mode, self.started = 'started', []
+        async def model(request):
+            ws = web.WebSocketResponse()
+            await ws.prepare(request)
+            self.started.append((await ws.receive_json())['session'])
+            if self.mode == 'binary':
+                await ws.send_bytes(b'x')
+            elif self.mode != 'silent':
+                await ws.send_json({'type': 'session.created'})
+                await ws.send_json({'type': 'error' if self.mode == 'error' else 'session.started'})
+            await ws.receive()
+            return ws
+        app = web.Application()
+        app.router.add_get('/live', model)
+        self.server = TestServer(app)
+        await self.server.start_server()
+        self.url = str(self.server.make_url('/live')).replace('http:', 'ws:')
+        self.settings = patch.object(voices, 'provider_settings', lambda: (self.url, {'Authorization': 'Bearer offline-fixture'}))
+        self.settings.start()
+
+    async def asyncTearDown(self):
+        self.settings.stop()
+        await self.server.close()
+
+    async def test_started_session_passes_and_every_failure_has_one_code(self):
+        await voices.check_model()
+        self.assertEqual((self.started[0]['model'], self.started[0]['store']), ('gpt-live-1', False))
+        for mode in ('error', 'binary', 'silent', 'refused'):
+            self.mode = mode
+            if mode == 'refused':
+                self.url = 'ws://127.0.0.1:1/live'
+            with patch.object(voices, 'MODEL_CHECK_SECONDS', .2), self.assertRaises(GatewayError) as error:
+                await voices.check_model()
+            self.assertEqual((error.exception.code, error.exception.status), ('ai_model_unavailable', 503), mode)

@@ -211,7 +211,7 @@ Checks before the dial:
 2. The line is idle (`line_busy`, `line_recovering`).
 3. No low-level controller lease is active (`line_busy`).
 4. The target phone is not isolated (`device_recovering`), is connected, and has no call (`phone_busy`).
-5. The AI dependencies and the model provider are configured.
+5. The AI dependencies and the model provider are configured, and the realtime voice model starts a test session (`ai_model_unavailable`).
 6. The task is valid and saved to disk. If the save fails, the server does not dial (`task_save_failed`).
 
 If any check fails, the server releases the line and does not dial. If the dial or the worker start fails after the dial, the session goes through the same cleanup with `start_failed`.

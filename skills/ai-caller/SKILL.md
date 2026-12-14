@@ -50,11 +50,14 @@ $CLI call 5551234567 \
 
 The output contains the conversation `id`. Keep it and use `--conversation <id>` in all later commands.
 
+Before you dial, get from the user all the data that the other party will ask for to identify the account or the person (for example a member number, a name, a date of birth, an address). A human agent asks for it in the first seconds. If the user does not give it, tell the user that the call can stop at the identity check, then dial only if the user agrees.
+
 The voice AI knows only what you write in the context. Write the full context before you dial:
 
 - Who the AI speaks for, and what it must say and ask.
 - All the facts that the other party can ask for (names, dates, order numbers, limits).
 - What the AI must not disclose or agree to.
+- Recorded messages and menus: tell the AI to stay silent while a recording plays, and to speak only when the system asks a question or a person answers.
 - What to do when it does not know an answer: say "one moment, please" and wait for an instruction. Do not guess.
 - When the task is complete: say goodbye. The AI cannot hang up. You hang up.
 
@@ -130,6 +133,7 @@ The other party is waiting on a live call. Slow supervision makes the call fail.
 | `device_required` | More than one phone is paired. | Use `--device`. The output lists the phones. |
 | `device_not_found`, `device_not_ready` | The phone is not paired, not found by the scan, or did not connect. | Tell the user to check the phone and its Bluetooth settings page. |
 | `pairing_failed`, `pairing_expired`, `pairing_timeout` | The pairing did not complete. | Ask the user to remove the gateway from the phone's Bluetooth list, then try `pair` again. |
+| `ai_model_unavailable` | The voice model cannot start. The gateway did not dial. | Do not dial again. Tell the user to check the model key and settings on the gateway. |
 | `ai_audio_failed` (in a `listen` result) | The voice AI could not start or lost the model. The gateway hangs up. | Do not dial again. Tell the user to check the model key and settings on the gateway. |
 | `line_busy`, `phone_busy` | A call is in progress. | Do not dial. Check `status`. |
 | `line_recovering`, `device_recovering` | The last call is not fully cleaned up. | Wait, then check `status`. Tell the user if it stays. |
