@@ -31,7 +31,8 @@ python3 cli/ai_caller.py status
 - `--device` 是蓝牙地址或手机名称。不写时，用唯一已连接的手机，或唯一已配对的手机。
 - `--conversation ID` 为 `listen`、`say`、`keys`、`transcript`、`hangup` 指定会话。不写时，用占用线路的通话。
 - `--context-file -` 和 `say --file -` 从标准输入读取。
-- `pair`：手机必须停在蓝牙设置页。数字比对时，网关一侧自动接受；拿手机的人核对输出里的配对码，并在手机上接受。`--code` 只用于手机要求输入密码或 PIN 的情况。
+- `pair`：手机必须停在蓝牙设置页。数字比对时，网关一侧自动接受，拿手机的人在手机上接受。配对结束后输出才显示配对码：请把它和手机上显示过的配对码对比；如果不同，或手机没有显示过配对请求，运行 `remove`。`--code` 只用于手机要求输入密码或 PIN 的情况。
+- 通话期间 `scan` 和 `pair` 返回 `line_busy`。
 
 退出码：0 成功，1 错误，2 用法错误。错误时输出 `{"error":"<code>"}`，code 是网关错误码。`say` 和 `keys` 的 `status` 为 `rejected`、`partial`、`cancelled`、`unknown` 时，退出码也是 1。
 
@@ -48,7 +49,7 @@ python3 cli/ai_caller.py listen --after 0 --timeout 30
 
 `listen` 在以下情况返回：有新文字且双方安静了 `--settle` 秒（默认 0.7）；通话结束；超时。下一次用返回的 `cursor` 作为 `--after`。`--follow` 不退出：每个结果输出一行，直到通话结束。
 
-CLI 使用长轮询（`GET /v1/conversations/{id}/transcript/wait`）。文字一到，网关就返回，所以 CLI 只增加 settle 这段延迟。文字停在句子中间时，`listen` 会再等一次（1.5 秒）等后半句。连续讲话最多按 8 秒一段返回。文字本身比声音晚 1 到 2 秒。
+CLI 使用长轮询（`GET /v1/conversations/{id}/transcript/wait`）。文字一到，网关就返回，所以 CLI 只增加 settle 这段延迟。文字停在句子中间时，`listen` 会再等一次（1.5 秒）等后半句。连续讲话最多按 8 秒一段返回。结果带 `"partial": true` 表示停在句子中间，后半句在下一个结果里。文字本身比声音晚 1 到 2 秒。
 
 ## Agent skill
 

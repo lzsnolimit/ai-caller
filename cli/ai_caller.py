@@ -27,6 +27,7 @@ RECEIPT_SECONDS = 6
 LONG_POLL_SECONDS = 25   # One request to the gateway waits this long at most.
 PAIR_SECONDS = 90
 SENTENCE_END = ('.', '?', '!', '。', '？', '！')
+CLOSERS = '"\'”’)]）】」』'      # Ignored after the last punctuation mark.
 ADDRESS = re.compile(r'(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}')
 
 
@@ -268,6 +269,10 @@ def wait(gateway, key, after, seconds):
     return update
 
 
+def complete(events):
+    return events[-1]['text'].rstrip().rstrip(CLOSERS).endswith(SENTENCE_END)
+
+
 def turn(gateway, key, after, timeout, settle):
     """New text after the cursor, returned when the speakers are quiet for `settle` seconds."""
     started = time.monotonic()
@@ -289,7 +294,7 @@ def turn(gateway, key, after, timeout, settle):
                 break
             if update['events']:
                 extended = False
-            elif extended or events[-1]['text'].rstrip().endswith(SENTENCE_END):
+            elif extended or complete(events):
                 break
             else:
                 extended = True     # Slow speech: the sentence is not complete. Wait one more time.
@@ -297,6 +302,8 @@ def turn(gateway, key, after, timeout, settle):
             break
     result = {'conversationId': update['conversationId'], 'state': update['state'], 'ended': not update['live'],
               'cursor': events[-1]['seq'] if events else after, 'lines': merge(events)}
+    if events and update['live'] and not complete(events):
+        result['partial'] = True    # More text of this sentence can follow.
     if result['ended']:
         item = gateway.request('GET', f'/v1/conversations/{key}')
         result.update(endReason=item.get('endReason'), error=item.get('error'))

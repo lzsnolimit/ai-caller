@@ -117,6 +117,8 @@ def install(app, adapter, hub, store=None):
         return ws
 
     async def discover(request):
+        if not runtime.line.idle():
+            raise GatewayError("line_busy", 409)   # A scan can disturb the audio of a call.
         return web.json_response({"devices": await adapter.discover()})
 
     async def pairing(request):
@@ -126,6 +128,8 @@ def install(app, adapter, hub, store=None):
             selected = address(body.get("address"))
             if runtime.busy(selected) or hub.lease:
                 raise GatewayError("phone_busy", 409)
+            if not runtime.line.idle():
+                raise GatewayError("line_busy", 409)
             return web.json_response(await pairings.start(selected), status=202)
         if request.method == "DELETE":
             await pairings.cancel(key)

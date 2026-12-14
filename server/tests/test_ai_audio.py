@@ -130,6 +130,8 @@ class ManagedAudioTests(unittest.IsolatedAsyncioTestCase):
         async def model_ok(): pass
         self.model_check = patch('server.common.conversations.check_model', model_ok)
         self.model_check.start()
+        self.inbound_check = patch('server.common.inbound.check_model', model_ok)
+        self.inbound_check.start()
         self.phones = Phones()
         self.audio = {}
         def factory(address):
@@ -143,6 +145,7 @@ class ManagedAudioTests(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self):
         await self.client.close()
         await self.model_server.close()
+        self.inbound_check.stop()
         self.model_check.stop()
         self.env.stop()
 

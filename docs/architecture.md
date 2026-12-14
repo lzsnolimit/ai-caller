@@ -233,6 +233,7 @@ flowchart TB
 ```
 
 - The delay is `INBOUND_ANSWER_DELAY = 3` seconds. During this time, you can answer the call on the phone yourself.
+- During the delay, the gateway starts a test session with the realtime voice model. If the model cannot start, the gateway does not answer. The phone rings as usual.
 - If the line is busy, the gateway does not reject the call and does not hang up. The phone rings or handles the call as usual. A call on a second phone does not interrupt the active call.
 - The answer result comes from the phone call state, not from the AT or D-Bus reply. If the answer fails, the session cleans up with `answer_failed`.
 
@@ -307,6 +308,7 @@ All data is in `PHONE_DATA_DIR` (default `~/.local/share/ai-caller/`). Directori
 | Line busy or recovering | The dial is rejected (`line_busy`, `line_recovering`). Inbound calls are not answered. |
 | Task save fails | No dial (`task_save_failed`). |
 | Dial raises, but the platform owns a call | The server reads the owned call ID and identity, then cleans up by identity. |
+| Realtime voice model cannot start a test session | Outbound: no dial (`ai_model_unavailable`). Inbound: no answer; the phone continues to ring, and the gateway keeps no conversation record of that call. |
 | AI worker cannot start or exits | `audio_peer_closed` or `ai_worker_failed`. Cleanup with `ai_failed` or `worker_exit`. |
 | Worker does not exit | SIGTERM, then SIGKILL after 18 seconds. If it still runs, `worker_exit_failed` and the line goes to `recovering`. |
 | Audio bridge does not close | `audio_cleanup_failed`. The line goes to `recovering`. `end` tries again. |

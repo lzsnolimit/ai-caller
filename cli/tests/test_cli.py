@@ -259,11 +259,14 @@ class CLITests(unittest.IsolatedAsyncioTestCase):
         self.speak(key, 3, 'Press 1 ')
         asyncio.get_running_loop().call_later(.1, self.speak, key, 4, 'for English')
         code, second = await self.run_cli('listen', '--after', '2', '--settle', '.3')
-        self.assertEqual((second['cursor'], second['lines']), (4, [{'role': 'caller', 'text': 'Press 1 for English'}]))
-        self.speak(key, 5, ' ')
+        self.assertEqual((second['cursor'], second['lines'], second['partial']), (4, [{'role': 'caller', 'text': 'Press 1 for English'}], True))
+        self.assertNotIn('partial', first)
+        self.speak(key, 5, ' or say "agent." ')
+        quoted = (await self.run_cli('listen', '--after', '4', '--settle', '.05'))[1]
+        self.assertEqual((quoted['cursor'], 'partial' in quoted), (5, False))    # A closing quote does not hide the sentence end.
         self.speak(key, 6, 'Long speech')
         with patch.object(cli, 'MAX_TURN_SECONDS', 0):
-            self.assertEqual((await self.run_cli('listen', '--after', '4'))[1]['lines'], [{'role': 'caller', 'text': 'Long speech'}])
+            self.assertEqual((await self.run_cli('listen', '--after', '5'))[1]['lines'], [{'role': 'caller', 'text': 'Long speech'}])
         # A cursor that the live cache cannot serve uses the saved transcript.
         self.assertEqual((await self.run_cli('listen', '--after', '99', '--timeout', '.1'))[1]['lines'], [])
         self.assertEqual((await self.run_cli('listen', '--settle', '-1'))[0], 2)

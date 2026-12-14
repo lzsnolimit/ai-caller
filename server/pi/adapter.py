@@ -1,5 +1,6 @@
 """Resolve BlueZ and PipeWire objects by their actual address properties."""
 import asyncio
+import contextlib
 import re
 import xml.etree.ElementTree as ET
 
@@ -265,6 +266,10 @@ class DBusPhoneAdapter:
                 await self._call(self.system, BLUEZ, "/org/bluez", "org.bluez.AgentManager1",
                                  "RequestDefaultAgent", "o", ["/phone_gateway/agent"])
             except BaseException:
+                # RegisterAgent 可能已成功：撤销它，下一次配对才能重新注册。
+                with contextlib.suppress(Exception):
+                    await self._call(self.system, BLUEZ, "/org/bluez", "org.bluez.AgentManager1",
+                                     "UnregisterAgent", "o", ["/phone_gateway/agent"])
                 self.system.unexport("/phone_gateway/agent", self.agent)
                 self.agent = None
                 raise

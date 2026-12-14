@@ -36,7 +36,8 @@ $CLI connect             # the only paired phone; or: --device <address or name>
   $CLI pair "<name or address>"  # pairs, then connects; prints the pairing code
   ```
 
-  Tell the user the `code` from the output: the user compares it with the code on the phone and accepts there. The gateway side accepts automatically. Use `--code` only when the phone asks for a passkey or a PIN.
+  The gateway side accepts the pairing code automatically, and the user accepts on the phone. The output shows the `code` only after the pairing ends. Then tell the user this code and ask if the phone showed the same code. If the code was different, or the phone showed no pairing request, remove the pairing at once (`$CLI remove --device <name>`) and tell the user. Use `--code` only when the phone asks for a passkey or a PIN.
+- `scan` and `pair` are not possible during a call (`line_busy`).
 - Remove a pairing (`$CLI remove --device <name>`) only when the user asks for it.
 
 ### 2. Dial with the initial context
@@ -88,6 +89,7 @@ Each result is:
 - Send the `cursor` of the last result as `--after` in the next single wait. The first wait uses `--after 0`.
 - `ended: true` means that the call ended. `endReason` and `error` give the cause.
 - An empty `lines` list with `ended: false` is a timeout. Wait again.
+- `partial: true` means that the last sentence is not complete (slow or long speech). The rest comes in the next result. For a menu or a question, wait for the rest before you act.
 - State `dialing` or `starting` means that the other party did not answer yet.
 
 Controls during the call:

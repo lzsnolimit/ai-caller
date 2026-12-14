@@ -380,7 +380,7 @@ class PiPairingTests(unittest.IsolatedAsyncioTestCase):
         broken.fail = 'RequestDefaultAgent'
         with self.assertRaises(GatewayError):
             await broken.pair(PHONE, 'key')
-        self.assertEqual(([c[0] for c in calls][-1], broken.agent), ('unexport', None))
+        self.assertEqual(([c[0] for c in calls][-2:], broken.agent), (['UnregisterAgent', 'unexport'], None))
 
     async def test_hangup_of_a_call_object_that_is_gone_is_not_an_unsupported_capability(self):
         # The telephony service answers Introspect for a removed call object with an empty node.

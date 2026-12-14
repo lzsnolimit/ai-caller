@@ -13,7 +13,7 @@ from server.common import voices
 from server.common.api import create_app
 from server.common.contracts import GatewayError
 from server.common.storage import Store
-from server.tests.test_console import Phones, Process, PHONE, TASK
+from server.tests.test_console import Phones, Process, PHONE, OTHER, TASK
 
 
 class KeyPhones(Phones):
@@ -123,6 +123,19 @@ class AgentAPITests(unittest.IsolatedAsyncioTestCase):
             response = await self.client.post('/v1/conversations', json={'address': PHONE, 'number': '+123', 'task': TASK})
         self.assertEqual((response.status, await response.json()), (503, {'error': {'code': 'ai_model_unavailable'}}))
         self.assertEqual((self.phones.dials, self.runtime.line.idle(), self.runtime.items), ([], True, {}))
+        # The phone gets a call while the check runs: no dial.
+        async def slow():
+            self.phones.current[PHONE] = [{'id': 'call7', 'state': 'incoming'}]
+        with patch.object(self.runtime, 'preflight'), patch('server.common.conversations.check_model', slow):
+            response = await self.client.post('/v1/conversations', json={'address': PHONE, 'number': '+123', 'task': TASK})
+        self.assertEqual((response.status, await response.json()), (409, {'error': {'code': 'phone_busy'}}))
+        self.assertEqual((self.phones.dials, self.runtime.line.idle()), ([], True))
+
+    async def test_no_scan_and_no_new_pairing_during_a_call(self):
+        await self.dial()
+        for path, body in (('/v1/discovery', None), ('/v1/pairings', {'address': OTHER})):
+            response = await self.client.post(path, json=body)
+            self.assertEqual((response.status, await response.json()), (409, {'error': {'code': 'line_busy'}}), path)
 
 
 class ModelCheckTests(unittest.IsolatedAsyncioTestCase):

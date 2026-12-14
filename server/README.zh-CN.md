@@ -46,7 +46,7 @@ API 和同源 UI 的默认地址为 `127.0.0.1:8765`。Linux 若要在可信局�
   - `devices[i].inboundPrompt`：`{"configured":true|false}`，表示该手机是否已配置来电 prompt。
   - `conversations[i].direction`：`"outbound"`（去电）或 `"inbound"`（来电）。
   - 快照不包含 `capacity` 和 `audioLines`。
-- `POST /v1/discovery`：扫描。
+- `POST /v1/discovery`：扫描。通话期间返回 409 `line_busy`。通话期间发起新配对也返回 409 `line_busy`。
 - `POST /v1/pairings`：`{"address":"AA:BB:CC:DD:EE:FF"}`；`GET/POST/DELETE /v1/pairings/{id}`：查进度、提交请求对应的确认、取消。不要把数字比较、Passkey 和 PIN 混用。
 - `POST /v1/management/{address}/connect|disconnect|remove`：管理目标手机。通话、配对或租约占用时拒绝冲突操作。
 - `POST /v1/conversations`：地址、号码与 `task:{purpose,outcome,content,source}`，先保存文件，再原生拨号并启动 Live。拒绝时不拨号、不排队：
@@ -73,9 +73,15 @@ API 和同源 UI 的默认地址为 `127.0.0.1:8765`。Linux 若要在可信局�
 3. 发出接听命令，会话状态为 `answering`。接听结果以手机的通话状态为准：手机报告通话已接通即算成功，不以 AT 或 D-Bus 的回复为准。有界时间内没有接通，按接听失败统一收尾（`failed`，`endReason` 为 `answer_failed`）：来电仍在响铃时不挂断、不拒接，线路释放；已接通时按通话身份挂断；无法查询手机状态时隔离该手机并等待核对，不发挂断。
 4. 接通后启动 AI，生命周期、挂断、恢复规则与去电相同。
 
+在第 2 步的等待期间，Server 会与实时语音模型启动一个测试会话。模型无法启动时，Server 不接听，只写一条诊断：手机继续响铃，这通来电没有会话记录。
+
 不处理的情况：线路占用、线路恢复中或该手机待核对时，网关不接、不拒接、不挂断，由手机自己处理（例如响铃、转语音信箱）。等待期间对方挂断或机主已在手机上接听，网关放弃，不占用线路。
 
 来电任务的组成：`systemPrompt` 为共用 System Prompt 加系统保护 prompt；`purpose` 与 `outcome` 是固定文本（礼貌询问并记录对方的身份和来意；不回答问题，不透露我方信息）；`content` 是该手机的来电 prompt，未配置时使用默认内容。任务快照保存到 `tasks/`，带 `direction:"inbound"`。
+
+### Linux 配对 agent 与受信任
+
+在 Linux 上，第一次配对时网关把自己的 BlueZ agent 注册为默认 agent。它只接受正在进行的配对会话所指向的那部手机的请求，其余请求一律拒绝。因此网关运行期间，BlueZ 交给默认 agent 的其他设备配对请求会被拒绝；要用系统工具配对其他设备，请先停止网关。配对成功后，网关在 BlueZ 中把这部手机设为受信任。这对该手机的所有蓝牙 profile 生效，不只是免提。用旧版本配对的手机没有受信任标记：请重新配对，或运行 `bluetoothctl trust <地址>`。
 
 ### 系统保护 prompt
 

@@ -220,6 +220,8 @@ class Conversations:
                 if self.spawn == self.spawn_worker:
                     self.preflight()
                     await check_model()     # No dial when the voice model cannot start.
+                    if await self.adapter.calls(selected):     # The check takes time. Look again.
+                        raise GatewayError("phone_busy", 409)
                 task = await asyncio.to_thread(self.store.task, body.get("task"), self.prompt, body["voice"])
             except BaseException:
                 self.line.release(session)

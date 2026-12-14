@@ -46,7 +46,7 @@ This API has no authentication. Do not expose the port to the internet or to an 
   - `devices[i].inboundPrompt`: `{"configured":true|false}`. This shows if the phone has an inbound prompt.
   - `conversations[i].direction`: `"outbound"` or `"inbound"`.
   - The snapshot does not contain `capacity` or `audioLines`.
-- `POST /v1/discovery`: scan.
+- `POST /v1/discovery`: scan. During a call: 409 `line_busy`. A new pairing during a call also returns 409 `line_busy`.
 - `POST /v1/pairings`: `{"address":"AA:BB:CC:DD:EE:FF"}`. `GET/POST/DELETE /v1/pairings/{id}`: read progress, send the confirmation that the request needs, cancel. Do not mix numeric comparison, passkey and PIN.
 - `POST /v1/management/{address}/connect|disconnect|remove`: manage the target phone. The server rejects conflicting operations while a call, a pairing or a lease is active.
 - `POST /v1/conversations`: address, number and `task:{purpose,outcome,content,source}`. The server saves the file first, then dials natively and starts Live. On rejection, the server does not dial and does not queue:
@@ -73,9 +73,15 @@ States: `dialing/answering/starting/active/ending/ended/failed/cleanup_failed`. 
 3. The server sends the answer command. The state is `answering`. The phone's call state decides the result: when the phone reports that the call is active, the answer succeeded. The AT or D-Bus reply does not decide it. If the call is not active within a limited time, the server cleans up as an answer failure (`failed`, `endReason` `answer_failed`): if the call still rings, the server does not hang up or reject, and releases the line. If the call is active, it hangs up by call identity. If it cannot read the phone state, it isolates the phone and waits for a check, and does not send hang-up.
 4. After the call is active, the server starts the AI. Lifecycle, hang-up and recovery rules are the same as for outbound calls.
 
+During the wait in step 2, the server starts a test session with the realtime voice model. If the model cannot start, the server does not answer and only writes a diagnostic: the phone continues to ring, and there is no conversation record of that call.
+
 Cases that the server does not handle: when the line is busy or recovering, or the phone needs a check, the gateway does not answer, reject or hang up. The phone handles the call (for example, it rings or goes to voicemail). If the caller hangs up during the wait, or the owner answers on the phone, the gateway stops and does not take the line.
 
 The inbound task: `systemPrompt` is the shared System Prompt plus the guard prompt. `purpose` and `outcome` are fixed text (ask politely and record who the caller is and why they call; do not answer questions; do not disclose our information). `content` is the inbound prompt of the phone, or the default text if not configured. The task snapshot is saved to `tasks/` with `direction:"inbound"`.
+
+### Linux pairing agent and trust
+
+On Linux, the first pairing registers the gateway's BlueZ agent as the default agent. The agent accepts a request only for the phone of a pairing session that is in progress, and rejects all other requests. Thus, while the gateway runs, a pairing request that BlueZ sends to the default agent for a different device is rejected; pair other devices with the system tools while the gateway is stopped. After a pairing, the gateway sets the phone to trusted in BlueZ. This applies to all Bluetooth profiles of that phone, not only to hands-free. A phone that was paired with an older version is not trusted: pair it again, or run `bluetoothctl trust <address>`.
 
 ### Guard prompt
 

@@ -307,6 +307,7 @@ flowchart LR
 | 线路占用或恢复中 | 拒绝拨号（`line_busy`、`line_recovering`），不接听来电。 |
 | 任务保存失败 | 不拨号（`task_save_failed`）。 |
 | 拨号报错，但平台已拥有一通电话 | Server 读取平台拥有的 call ID 和身份，再按身份收尾。 |
+| 实时语音模型无法启动测试会话 | 去电：不拨号（`ai_model_unavailable`）。来电：不接听；手机继续响铃，网关不保留这通来电的会话记录。 |
 | AI worker 无法启动或退出 | `audio_peer_closed` 或 `ai_worker_failed`；以 `ai_failed` 或 `worker_exit` 收尾。 |
 | Worker 不退出 | 先 SIGTERM，18 秒后 SIGKILL。仍未退出时记为 `worker_exit_failed`，线路进入 `recovering`。 |
 | 音频桥无法关闭 | `audio_cleanup_failed`，线路进入 `recovering`；`end` 会再次尝试。 |
