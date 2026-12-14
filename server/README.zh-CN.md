@@ -58,6 +58,8 @@ API 和同源 UI 的默认地址为 `127.0.0.1:8765`。Linux 若要在可信局�
 - `GET /v1/conversations/{id}/transcript`：返回存盘的完整对话转写 `{"type":"transcript.record","conversationId","direction","state","complete":bool,"events":[{"seq","role":"caller|ai","eventId","text","startMs","endMs"}]}`。进行中的会话返回已写入的部分（`complete:false`）。实时增量使用 `WS .../transcript/events`。
 - `GET/PUT /v1/devices/{address}/inbound-prompt`：每部手机的来电 prompt。PUT 的 JSON 为 `{"content":"..."}`，UTF-8 最多 16 KiB。GET 返回 `{"address","content","default":bool,"guard":"..."}`；`default` 为 `true` 表示未配置，`content` 此时是默认内容；PUT 空白内容恢复默认；`guard` 是系统保护 prompt 全文，只读。错误：400 `invalid_inbound_prompt`、404 `device_not_found`、503 `inbound_prompt_save_failed`。删除设备配对时同时删除其来电 prompt。
 - `POST /v1/conversations/{id}/commands`、`POST .../end`：当前对话的文字指令与结束。
+- `POST /v1/conversations/{id}/keypad`：操作者在当前通话中按键。请求体 `{"digits":"12#","gap_ms":500}`（`gap_ms` 可选：500 或 1000）。限制、通话归属检查和结果与模型的 `send_dtmf` 工具相同。响应为 HTTP 200，含 `status`（`submitted`、`partial`、`cancelled`、`unknown`、`rejected`）和 `reason`。同一时间只运行一个按键序列；第二个请求得到 `rejected` / `busy`。没有会话时：409 `conversation_not_active`。
+- `GET /v1/conversations/{id}/transcript/wait?after=<seq>&timeout=<秒>`：给不用 WebSocket 的客户端的长轮询。实时缓存里有 `after` 之后的事件，或会话不在进行中时，立刻返回；否则等到超时（0 到 60 秒，默认 25）。响应 `{"type":"transcript.update","conversationId","state","live":bool,"revision","gap":bool,"events":[...]}`。`gap: true` 表示实时缓存没有 `after` 之后的全部事件；完整文字请读 `GET .../transcript`。错误：400 `invalid_transcript_cursor`、`invalid_timeout`。
 - `WS /v1/conversations/{id}/monitor`：首字节 0/1 表示手机/AI，后续为 24 kHz PCM；独立副本，不占用主音频租约。
 - `GET/PUT /v1/system-prompt`：`{"content":"..."}`，只用于下一次 task。
 
@@ -137,7 +139,7 @@ Mac 使用 HFP `call/callsetup/callheld` 通知，Linux 使用 PipeWire Telephon
 
 受管 AI 通话向配置的 Responses 后端仅开放 `send_dtmf`。Live 提供本次对话上下文；后端同时接收通话任务与系统指令，并选择数字串。例如 `{"digits":"01*#","gap_ms":500}`。数字串保留前导零，只接受 1–32 个 `0–9`、`*`、`#`；间隔只接受 500 或 1000 毫秒，省略时使用 500。模型仍受 provider 的上下文窗口限制。
 
-Python 每次只向本通电话发送一键，在上一键平台命令成功返回后等待指定间隔，再发送下一键。最后一键后不等待。这是软件间隔，不保证物理音调的持续时间或静音长度。每通电话最多同时执行一个序列，忙时拒绝，不排队；总截止时间为 45 秒。每键在原生写入前核对通话身份；挂断、worker 退出、连接中断或取消会停止余下按键。Pi 需要通话对象支持 `SendTones`，不回退到未绑定的设备调用。
+Python 每次只向本通电话发送一键，在上一键平台命令成功返回后等待指定间隔，再发送下一键。最后一键后不等待。这是软件间隔，不保证物理音调的持续时间或静音长度。每通电话最多同时执行一个序列，忙时拒绝，不排队；总截止时间为 45 秒。每键在原生写入前核对通话身份；挂断、worker 退出、连接中断或取消会停止余下按键。Linux 上，通话对象有 `SendTones` 时用它。实测的 PipeWire Telephony 只在手机对象上有 `SendTones`；这时网关只在本通是该手机唯一通话时发送按键。
 
 结果只包含状态、数量和原因，不含数字。`submitted` 仅表示平台命令已确认，IVR 收到情况仍为 `unverified`；`unknown` 表示某键可能已发出但没有确认。系统不会自动重发。私有控制帧不写入普通日志；模型仍能看到它生成的数字，用户说出的数字仍可能进入既有转写或录音。真实 API 与 Mac/Pi 设备行为需要另行验收。
 

@@ -359,6 +359,14 @@ class Conversations:
             raise GatewayError("conversation_not_active", 409)
         return await session.command(content)
 
+    async def keypad(self, key, body):
+        """Operator keys on the current call. Same owner checks and limits as the model's keypad tool."""
+        self.get(key)
+        session = self.sessions.get(key)
+        if not session:
+            raise GatewayError("conversation_not_active", 409)
+        return await session.keypad.submit(secrets.token_hex(16), body)
+
     def publish(self, selected, direction, data):
         session = self.line.session
         if session and session.address == selected and session.item["state"] in ACTIVE:

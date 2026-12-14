@@ -142,6 +142,14 @@ python3 client/run.py
 
 Then open `http://127.0.0.1:5173/` and enter the gateway address on the page. See [client](client/README.md).
 
+### Use the command line or an AI agent
+
+`cli/ai_caller.py` controls the gateway without a browser: connect a phone, dial with a task, follow the conversation, send instructions, press keypad keys and hang up. `skills/ai-caller/` is an agent skill that uses it, so that an AI agent on the same computer can make and supervise a call. See [CLI](cli/README.md).
+
+```sh
+python3 cli/ai_caller.py status
+```
+
 ## Usage
 
 The console has three tabs: **Phones**, **Calls** and **Call instructions**. The top of the page shows the line state. Use the **中文 / EN** switch at the top right to change the language.
@@ -301,6 +309,8 @@ server/               Gateway server (python -m server)
   phone_gateway/      Compatibility layer for the older CLI
   tests/, tests_mac/  Offline tests
 client/               Static web console (index.html, assets/, run.py)
+cli/                  Command-line client for scripts and AI agents (ai_caller.py)
+skills/ai-caller/     Agent skill that uses the CLI
 scripts/              check.py (all offline checks), voice sample tool
 docs/                 Architecture and design notes
 ```

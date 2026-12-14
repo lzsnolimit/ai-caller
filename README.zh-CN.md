@@ -142,6 +142,14 @@ python3 client/run.py
 
 然后访问 `http://127.0.0.1:5173/`，在页面中填写网关地址。见 [Client](client/README.zh-CN.md)。
 
+### 用命令行或 AI agent 控制
+
+`cli/ai_caller.py` 不用浏览器就能控制网关：连接手机、带任务拨号、跟随对话、发送指令、按键和挂断。`skills/ai-caller/` 是使用它的 agent skill，让本机的 AI agent 可以拨打并监督一通电话。见 [CLI](cli/README.zh-CN.md)。
+
+```sh
+python3 cli/ai_caller.py status
+```
+
 ## 使用方法
 
 控制台有三个标签页：**手机**、**通话**和**通话指令**。页面顶部显示线路状态。右上角的 **中文 / EN** 可以切换语言。
@@ -301,6 +309,8 @@ server/               网关服务（python -m server）
   phone_gateway/      旧 CLI 的兼容层
   tests/, tests_mac/  离线测试
 client/               静态网页控制台（index.html、assets/、run.py）
+cli/                  给脚本和 AI agent 用的命令行客户端（ai_caller.py）
+skills/ai-caller/     使用 CLI 的 agent skill
 scripts/              check.py（全部离线检查）、音色样本工具
 docs/                 架构与设计说明
 ```

@@ -4,8 +4,16 @@ All notable changes to this project are recorded in this file. The format follow
 
 ## [Unreleased]
 
+### Fixed
+
+- Linux: the phone scan uses classic Bluetooth only and runs for 10 seconds, so the list shows phones with their names and not nearby low-energy devices.
+- Linux: the pairing agent is the default agent, and a paired phone is set to trusted. Before, a confirmation from the phone side had no agent, and the phone's hands-free connection was rejected after pairing.
+- Linux: keypad keys use the phone-level `SendTones` when the call object has no such method.
+
 ### Added
 
+- CLI: `server` saves the gateway address (for a gateway on a different computer), and `scan`, `pair` and `remove` manage phones without the web console.
+- Command-line client `cli/ai_caller.py` and the agent skill `skills/ai-caller/`: an AI agent on the same computer can connect a phone, dial with an initial context, follow the conversation, send instructions and press keypad keys. New endpoints: `POST /v1/conversations/{id}/keypad` (operator keypad keys) and `GET /v1/conversations/{id}/transcript/wait` (long poll for new transcript text).
 - Optional call recording. Set `PHONE_RECORD_CALLS=1` to save a private stereo WAV at `conversations/<id>/call.wav` (left: phone, right: AI). Off by default. A recording failure does not affect the call. After the call ends, the console can play the file.
 - Bluetooth hands-free (HFP) gateway for a real phone, on a Mac (built-in controller) or on Linux / Raspberry Pi (BlueZ + PipeWire).
 - AI voice agent for outbound calls, with a saved task per call and live operator instructions.
