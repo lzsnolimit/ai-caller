@@ -51,4 +51,4 @@ PYTHONDONTWRITEBYTECODE=1 .venv/bin/python scripts/check.py
 - 写明在哪些平台上做过真机测试（Mac、Linux、Android、iPhone），哪些没有测试。
 - 不要混入无关的格式改动。
 
-提交贡献即表示你同意按 [MIT 许可证](LICENSE) 授权你的贡献。
+提交贡献即表示你同意按 [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE) 授权你的贡献。
