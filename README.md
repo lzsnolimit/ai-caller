@@ -3,7 +3,7 @@ English | [简体中文](README.zh-CN.md)
 # AI Caller
 
 [![CI](https://github.com/lzsnolimit/ai-caller/actions/workflows/ci.yml/badge.svg)](https://github.com/lzsnolimit/ai-caller/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
 ![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB)
 ![Node.js 22.13+](https://img.shields.io/badge/Node.js-22.13%2B-339933)
 ![Platforms: macOS | Linux](https://img.shields.io/badge/Platforms-macOS%20%7C%20Linux-lightgrey)
@@ -332,4 +332,6 @@ Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first. To rep
 
 ## License
 
-[MIT](LICENSE)
+[MIT + NO CLAUDE License (MITNC-1.0)](LICENSE). This is a source-available license, not an OSI open source license.
+
+Versions before this change were released under the MIT License. The MIT notice for those contributions is kept in [LICENSES/MIT.txt](LICENSES/MIT.txt).

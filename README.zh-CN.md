@@ -3,7 +3,7 @@
 # AI Caller
 
 [![CI](https://github.com/lzsnolimit/ai-caller/actions/workflows/ci.yml/badge.svg)](https://github.com/lzsnolimit/ai-caller/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
 ![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB)
 ![Node.js 22.13+](https://img.shields.io/badge/Node.js-22.13%2B-339933)
 ![Platforms: macOS | Linux](https://img.shields.io/badge/Platforms-macOS%20%7C%20Linux-lightgrey)
@@ -332,4 +332,6 @@ docs/                 架构与设计说明
 
 ## 许可证
 
-[MIT](LICENSE)
+[MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)。这是源码可得（source-available）许可证，不是 OSI 开源许可证。
+
+此变更之前的版本按 MIT 许可证发布。这些贡献的 MIT 声明保留在 [LICENSES/MIT.txt](LICENSES/MIT.txt)。

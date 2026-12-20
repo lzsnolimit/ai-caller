@@ -4,6 +4,10 @@ All notable changes to this project are recorded in this file. The format follow
 
 ## [Unreleased]
 
+### Changed
+
+- The license is now the MIT + NO CLAUDE License (MITNC-1.0). Earlier versions stay under the MIT License; that notice is kept in `LICENSES/MIT.txt`.
+
 ### Fixed
 
 - An inbound call is answered only when the realtime voice model can start a test session. If not, the phone continues to ring.

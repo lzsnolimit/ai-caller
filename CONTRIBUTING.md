@@ -51,4 +51,4 @@ There is no hosted CI at this time. Write the result of `scripts/check.py` in th
 - Tell which platforms you tested on real devices (Mac, Linux, Android, iPhone), and which you did not test.
 - Do not mix unrelated formatting changes.
 
-By contributing, you agree that your contributions are licensed under the [MIT License](LICENSE).
+By contributing, you agree that your contributions are licensed under the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE).
