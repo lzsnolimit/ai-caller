@@ -18,7 +18,9 @@ The process entry is `python -m server --host raspberrypi.local --port 8765` in 
 
 ## Tested platform
 
-The configuration was tested on a Raspberry Pi 4 with Debian 12 aarch64, PipeWire 1.2.7 and WirePlumber 0.4.13. It loads only a separately built PipeWire 1.4.11 BlueZ SPA. It does not replace the system PipeWire and does not install a second WirePlumber. The Lua configuration does not apply to WirePlumber 0.5.
+The configuration was tested on a Raspberry Pi 4 with Debian 12 aarch64, PipeWire 1.2.7 and WirePlumber 0.4.13. It loads only a separately built PipeWire 1.4.11 BlueZ SPA. It does not replace the system PipeWire and does not install a second WirePlumber.
+
+WirePlumber 0.5 ignores the 0.4 Lua scripts. For a dedicated headless gateway, install the two WirePlumber fragments listed below for your version only. The 0.5 fragments control Bluetooth seat monitoring and stream routing; they do not configure the Bluetooth controller. Verify two-way call audio separately.
 
 You must build the BlueZ SPA yourself. This repository contains no binaries. The SHA256 values of the tested files:
 
@@ -40,8 +42,10 @@ You must build the BlueZ SPA yourself. This repository contains no binaries. The
 - `runtime/spa-0.2/bluez5` and `runtime/spa-data/bluez5` point to `../bluez5`. The other SPA directories point to the system directories in `/usr/lib/aarch64-linux-gnu/spa-0.2/`. Do not mix in older BlueZ codec libraries.
 - `~/.config/systemd/user/ai-caller.service`: the file with the same name in this directory.
 - `~/.config/systemd/user/wireplumber.service.d/90-ai-caller.conf`: `wireplumber-ai-caller.conf` in this directory.
-- `~/.config/wireplumber/bluetooth.lua.d/89-ai-caller-headless.lua`: the file with the same name in this directory. It must load after the system `50-bluez-config.lua` and before `90-enable-all.lua`, so that the logind module is not registered.
-- `~/.config/wireplumber/bluetooth.lua.d/89-ai-caller-routing.lua`: the file with the same name in this directory. It matches only the phone HFP AG streams and stops automatic connection to local Pi audio. The gateway connects the private PCM nodes explicitly. It does not match Bluetooth headphones or A2DP music nodes.
+- `~/.config/wireplumber/bluetooth.lua.d/89-ai-caller-headless.lua` (WirePlumber 0.4): the file with the same name in this directory. It must load after the system `50-bluez-config.lua` and before `90-enable-all.lua`, so that the logind module is not registered.
+- `~/.config/wireplumber/bluetooth.lua.d/89-ai-caller-routing.lua` (WirePlumber 0.4): the file with the same name in this directory. It matches only the phone HFP AG streams and stops automatic connection to local Pi audio. The gateway connects the private PCM nodes explicitly. It does not match Bluetooth headphones or A2DP music nodes.
+- `~/.config/wireplumber/wireplumber.conf.d/89-ai-caller-headless.conf` (WirePlumber 0.5): the file with the same name in this directory. This is the 0.5 form of the seat rule above: it disables `monitor.bluez.seat-monitoring`.
+- `~/.config/wireplumber/wireplumber.conf.d/89-ai-caller-routing.conf` (WirePlumber 0.5): the file with the same name in this directory. This is the 0.5 JSON form of the routing rule above.
 
 Persistent files must not point to temporary directories. Keep the existing Bluetooth configuration and other services. Restart WirePlumber only when the phone is idle.
 

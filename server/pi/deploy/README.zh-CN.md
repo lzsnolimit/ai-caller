@@ -18,7 +18,9 @@
 
 ## 已测试的平台
 
-此配置在树莓派 4、Debian 12 aarch64、PipeWire 1.2.7 和 WirePlumber 0.4.13 上测试过。只加载单独构建的 PipeWire 1.4.11 BlueZ SPA，不替换系统 PipeWire，也不安装第二个 WirePlumber。Lua 配置不适用于 WirePlumber 0.5。
+此配置在树莓派 4、Debian 12 aarch64、PipeWire 1.2.7 和 WirePlumber 0.4.13 上测试过。只加载单独构建的 PipeWire 1.4.11 BlueZ SPA，不替换系统 PipeWire，也不安装第二个 WirePlumber。
+
+WirePlumber 0.5 会忽略 0.4 的 Lua 脚本。部署专用无头网关时，只安装下方与当前版本对应的两个 WirePlumber 配置片段。0.5 配置仅控制蓝牙会话席位监测和音频流路由，不配置蓝牙控制器。请单独验证通话双方都能听到声音。
 
 BlueZ SPA 需要自行构建，本仓库不包含二进制。已测试文件的 SHA256：
 
@@ -40,8 +42,10 @@ BlueZ SPA 需要自行构建，本仓库不包含二进制。已测试文件的 
 - `runtime/spa-0.2/bluez5` 和 `runtime/spa-data/bluez5` 指向 `../bluez5`；其余 SPA 目录指向 `/usr/lib/aarch64-linux-gnu/spa-0.2/` 的系统目录。不得混入旧版 BlueZ codec 库。
 - `~/.config/systemd/user/ai-caller.service`：本目录同名文件。
 - `~/.config/systemd/user/wireplumber.service.d/90-ai-caller.conf`：本目录的 `wireplumber-ai-caller.conf`。
-- `~/.config/wireplumber/bluetooth.lua.d/89-ai-caller-headless.lua`：本目录同名文件。必须在系统 `50-bluez-config.lua` 之后、`90-enable-all.lua` 之前加载，避免注册 logind 模块。
-- `~/.config/wireplumber/bluetooth.lua.d/89-ai-caller-routing.lua`：本目录同名文件。仅匹配手机 HFP AG 收发流，禁止自动连接 Pi 本机音频；网关显式连接私有 PCM 节点。不匹配蓝牙耳机或 A2DP 音乐节点。
+- `~/.config/wireplumber/bluetooth.lua.d/89-ai-caller-headless.lua`（WirePlumber 0.4）：本目录同名文件。必须在系统 `50-bluez-config.lua` 之后、`90-enable-all.lua` 之前加载，避免注册 logind 模块。
+- `~/.config/wireplumber/bluetooth.lua.d/89-ai-caller-routing.lua`（WirePlumber 0.4）：本目录同名文件。仅匹配手机 HFP AG 收发流，禁止自动连接 Pi 本机音频；网关显式连接私有 PCM 节点。不匹配蓝牙耳机或 A2DP 音乐节点。
+- `~/.config/wireplumber/wireplumber.conf.d/89-ai-caller-headless.conf`（WirePlumber 0.5）：本目录同名文件。这是上面 seat 规则的 0.5 写法：禁用 `monitor.bluez.seat-monitoring`。
+- `~/.config/wireplumber/wireplumber.conf.d/89-ai-caller-routing.conf`（WirePlumber 0.5）：本目录同名文件。这是上面路由规则的 0.5 JSON 写法。
 
 常驻文件不能指向临时目录。保留现有的蓝牙配置和其他服务。只在手机空闲时重启 WirePlumber。
 
