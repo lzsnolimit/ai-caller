@@ -47,6 +47,14 @@ BlueZ SPA 需要自行构建，本仓库不包含二进制。已测试文件的 
 
 iPhone 测试发现，缺少路由规则时 WirePlumber 会把单声道通话流连接到本机 ALSA 播放与 monitor，形成双声道端口及电话回声。网关只接受选定手机的 MONO 通话端口，因此不会把此错误链路当作已就绪。这条规则按 HFP AG 角色匹配，不固定手机地址，也不通过扩大音频端口匹配范围掩盖错误路由。
 
+## HFP 传输已激活但没有声音
+
+能控制通话、PipeWire 传输已激活，并不能证明 SCO 音频已到达主机。先检查所选手机的 MONO 连接。在已获授权且有语音的测试中，比较实际控制器在通话前和通话中的 SCO 收发包计数。计数增加也不能证明采样中有语音。
+
+在一台板载 BCM43430B0 的 Zero 2 W 上，将控制器的 SCO 路由改为 HCI 后恢复了非零采样。先确认发行版是否已配置该路由（例如通过 `bthelper`）。不要假定设备是 `hci0`，也不要向任意适配器发送 Broadcom 专用命令。
+
+部分内核支持在初始化 UART Broadcom 控制器时读取 [brcm,bt-pcm-int-params](https://github.com/raspberrypi/linux/blob/rpi-6.18.y/Documentation/devicetree/bindings/net/bluetooth/brcm%2Cbluetooth.yaml#L93-L104)。这是板级配置，不属于网关设置。修改前要核实板型与驱动；离线合并设备树不能验证启动和音频，需另行验证冷启动及双向音频。
+
 ## 服务管理
 
 安装代码、运行环境、动态库和上述配置后，以服务用户执行：
