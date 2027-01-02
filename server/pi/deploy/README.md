@@ -47,6 +47,14 @@ Persistent files must not point to temporary directories. Keep the existing Blue
 
 Tests with an iPhone showed that without the routing rule, WirePlumber connects the mono call stream to local ALSA playback and monitor. This makes stereo ports and a phone echo. The gateway accepts only the MONO call port of the selected phone, so it does not treat this wrong link as ready. The rule matches the HFP AG role. It does not use a fixed phone address, and it does not hide wrong routing by matching more audio ports.
 
+## Active HFP transport but silent audio
+
+Call control and an active PipeWire transport do not prove that SCO audio reaches the host. First verify the selected phone's MONO links. During an authorized test with speech, compare SCO RX/TX packet counters on the actual controller before and during the call. Counters alone do not prove the samples contain speech.
+
+On a Zero 2 W with onboard BCM43430B0, correcting the controller's SCO route to HCI restored nonzero samples. Check whether the distribution already configures this route (for example via `bthelper`). Do not assume the device is `hci0` or send Broadcom commands to arbitrary adapters.
+
+For UART Broadcom devices, some kernels support [brcm,bt-pcm-int-params](https://github.com/raspberrypi/linux/blob/rpi-6.18.y/Documentation/devicetree/bindings/net/bluetooth/brcm%2Cbluetooth.yaml#L93-L104) during controller initialization. This is board-specific configuration, not a gateway setting. Check the board and driver before making changes; an offline device tree merge does not verify boot or audio. Validate cold boot and both audio directions separately.
+
 ## Service management
 
 After you install the code, the runtime environment, the libraries and the configuration above, run as the service user:
